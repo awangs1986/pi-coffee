@@ -37,11 +37,11 @@ export async function pair(options,code) {
   });
 }
 
-async function upload(config,id,image){
+async function upload(config,id,image,signal){
   return new Promise((resolve,reject)=>{
     const url=new URL('/evidence/'+id,config.url);
     url.protocol='https:';
-    const req=request(url,{method:'POST',key:config.key,cert:config.cert,minVersion:'TLSv1.3',
+    const req=request(url,{method:'POST',signal,key:config.key,cert:config.cert,minVersion:'TLSv1.3',
       agent:false,rejectUnauthorized:false,headers:{'content-type':image.mimeType,'content-length':image.data.length}},response=>{
       response.resume();
       if(response.statusCode===204)resolve();else reject(Error('Image refused'));
@@ -77,16 +77,26 @@ function pack(result){
 // One assistant instance, one selected window and one grant at a time.
 // Reconnecting never resumes control. Old operations cannot send to the new socket.
 export function serve(config,desktop,window,report=()=>{}){
-  let closed=false,ws,epoch,lease,retry,timer,silence,backoff=500;
+  let closed=false,ws,epoch,lease,retry,timer,silence,running,transfer,backoff=500;
   const send=message=>{
     if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({...message,epoch}));
   };
   function stop(){
     clearTimeout(timer);
-    desktop.stop();
-    if(lease)send({type:'stopped',grant:lease});
+    const grant=lease,issued=epoch;
     lease=undefined;
-    if(!closed)report('idle');
+    desktop.stop();
+    transfer?.abort();
+    if(!grant)return;
+    const confirm=()=>{
+      if(issued!==epoch||closed)return;
+      send({type:'stopped',grant});
+      report('idle');
+    };
+    // A stop receipt means a new grant can actually be accepted. Pending
+    // writes, uploads and local waits must have unwound before we send it.
+    if(running){if(!closed)report('stopping');void running.then(confirm,confirm);}
+    else confirm();
   }
   function renew(){clearTimeout(timer);timer=setTimeout(stop,15000);}
   function open(){
@@ -112,8 +122,9 @@ export function serve(config,desktop,window,report=()=>{}){
         }
         if(!epoch||m.epoch!==epoch)return;
         if(m.type==='grant'){
-          if(lease||!desktop.grant(m.grant,m.access)){send({type:'stopped',grant:m.grant});return;}
+          if(lease||running||!desktop.grant(m.grant,m.access)){send({type:'stopped',grant:m.grant});return;}
           lease=m.grant;
+          transfer=new AbortController();
           renew();send({type:'granted',grant:lease});report(m.access);
           return;
         }
@@ -121,15 +132,17 @@ export function serve(config,desktop,window,report=()=>{}){
         if(m.type==='renew')renew();
         else if(m.type==='stop')stop();
         else if(m.type==='call'){
+          if(running){stop();return;}
           const issued=epoch;
-          void desktop.call(m.grant,m.id,m.tool,m.args).then(async result=>{
+          running=desktop.call(m.grant,m.id,m.tool,m.args).then(async result=>{
             if(issued!==epoch||lease!==m.grant)return;
             if(result.image){
-              try{await upload(config,m.id,result.image);}
+              try{await upload(config,m.id,result.image,transfer.signal);}
               catch{result.capture='unavailable';delete result.image;delete result.frame;}
             }
             if(issued===epoch&&lease===m.grant)send({type:'result',id:m.id,grant:m.grant,result:pack(result)});
-          }).catch(stop);
+          }).catch(()=>{if(issued===epoch&&lease===m.grant)stop();})
+            .finally(()=>{running=undefined;});
         }
       }catch{ws.terminate();}
     });
