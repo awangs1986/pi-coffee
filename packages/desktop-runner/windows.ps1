@@ -5,6 +5,68 @@ $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 . "$PSScriptRoot\native.ps1"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+# Some .NET Framework WinForms controls expose only a generic UIA Pane.
+# Read the native child control's accessibility role, never guess by caption.
+Add-Type -AssemblyName Accessibility
+Add-Type -ReferencedAssemblies Accessibility,System.Windows.Forms -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Accessibility;
+public sealed class CoffeeAccessible {
+  [DllImport("oleacc.dll")] private static extern int AccessibleObjectFromWindow(IntPtr hwnd,uint objectId,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out object acc);
+  [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flag);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+  [DllImport("user32.dll",EntryPoint="GetWindowLongW")] private static extern int Style(IntPtr hwnd,int index);
+  public AccessibleRole Role;
+  public bool Checked;
+  public bool Writable;
+  public string Title, Text;
+  static bool Owned(IntPtr root,IntPtr hwnd){
+    int a,b;
+    return hwnd!=IntPtr.Zero && hwnd!=root && GetAncestor(hwnd,2)==root && IsWindowVisible(hwnd) &&
+      GetWindowThreadProcessId(root,out a)!=0 && GetWindowThreadProcessId(hwnd,out b)!=0 && a==b;
+  }
+  public static CoffeeAccessible Query(IntPtr root,IntPtr hwnd,string caption,string action,object desired){
+    object value=null;
+    try{
+      if(!Owned(root,hwnd))return null;
+      var iid=typeof(IAccessible).GUID;
+      if(AccessibleObjectFromWindow(hwnd,0xfffffffc,ref iid,out value)!=0 || value==null)return null;
+      var a=(IAccessible)value;
+      var state=(AccessibleStates)Convert.ToInt32(a.get_accState(0));
+      var role=(AccessibleRole)Convert.ToInt32(a.get_accRole(0));
+      if((state&(AccessibleStates.Protected|AccessibleStates.Offscreen|AccessibleStates.Invisible|AccessibleStates.Unavailable|AccessibleStates.Mixed))!=0)return null;
+      var info=new CoffeeAccessible{Role=role,Checked=(state&AccessibleStates.Checked)!=0};
+      if(action=="text"||action=="edit"){
+        // UIA can expose edit contents as a Pane name on older WinForms.
+        // Require independent style and protected-state checks before reading.
+        int style=Style(hwnd,-16);
+        if(role!=AccessibleRole.Text||style==0||(style&0x20)!=0)return null;
+        info.Title=a.get_accName(0)??"";
+        info.Writable=(state&AccessibleStates.ReadOnly)==0&&(style&0x800)==0;
+        if(action=="text"){
+          info.Text=a.get_accValue(0)??"";
+        }else{
+          if(!info.Writable||info.Title!=caption||!(desired is string)||!Owned(root,hwnd)||!IsWindowEnabled(hwnd))return null;
+          a.set_accValue(0,(string)desired);
+        }
+        return info;
+      }
+      if(a.get_accName(0)!=caption)return null;
+      if(action=="read")return info;
+      if(!Owned(root,hwnd)||!IsWindowEnabled(hwnd))return null;
+      if(action=="set" && role==AccessibleRole.CheckButton && desired is bool) {
+        if(info.Checked!=(bool)desired)a.accDoDefaultAction(0);
+      }else if(action=="invoke" && role==AccessibleRole.PushButton)a.accDoDefaultAction(0);
+      else return null;
+      return info;
+    }finally{if(value!=null && Marshal.IsComObject(value))Marshal.ReleaseComObject(value);}
+  }
+}
+'@
 $target=[IntPtr]$Window
 $identity=Get-WindowIdentity $target
 $first=[Windows.Automation.AutomationElement]::FromHandle($target)
@@ -18,6 +80,7 @@ function Get-Pattern($Element,$Kind) {
 }
 function Get-State {
   $script:elements=@{}
+  $script:legacy=@{}
   $nodes=New-Object Collections.ArrayList
   $stack=New-Object Collections.Stack
   $tree=[Windows.Automation.TreeWalker]::ControlViewWalker
@@ -28,16 +91,30 @@ function Get-State {
     $count++
     $live=$element.Current
     if($live.IsPassword){continue}
+    $field=$null
+    if($live.ClassName -match '^(WindowsForms[0-9]+\.)?EDIT(\.|$)'){
+      $field=try{[CoffeeAccessible]::Query($target,[IntPtr]$live.NativeWindowHandle,'','text',$null)}catch{$null}
+      if(!$field){continue}
+    }
     $sibling=$tree.GetFirstChild($element)
     while($null -ne $sibling -and $stack.Count -lt 256){
       $stack.Push($sibling)
       $sibling=$tree.GetNextSibling($sibling)
     }
     if($live.IsOffscreen){continue}
-    $name=$live.Name
-    $role=$live.ControlType.ProgrammaticName.Replace('ControlType.','').ToLowerInvariant()
+    $name=if($field){$field.Title}else{$live.Name}
+    $role=if($field){'edit'}else{$live.ControlType.ProgrammaticName.Replace('ControlType.','').ToLowerInvariant()}
     $id=($element.GetRuntimeId() -join '.')
     if(!$id -or $id.Length -gt 128 -or $name.Length -gt 128 -or (!$name -and $role -notin @('edit','list','document','pane','tree','datagrid'))){continue}
+    if($field){
+      $node=@{id=$id;role='edit';name=$name;value=$field.Text;enabled=$live.IsEnabled;actions=@()}
+      if($field.Text.Length -gt 512){$node.value=$field.Text.Substring(0,512);$node.valueTruncated=$true}
+      if($field.Writable){$node.actions=@('set')}
+      $script:legacy[$id]=[IntPtr]$live.NativeWindowHandle
+      $script:elements[$id]=$element
+      [void]$nodes.Add($node)
+      continue
+    }
     $actions=@()
     $value=$name
     $toggle=Get-Pattern $element ([Windows.Automation.TogglePattern]::Pattern)
@@ -69,6 +146,17 @@ function Get-State {
       $node.horizontal=$scroll.Current.HorizontalScrollPercent
       $node.vertical=$scroll.Current.VerticalScrollPercent
     }
+    if($role -eq 'pane' -and !$node.actions.Count -and $live.FrameworkId -eq 'WinForm' -and $live.NativeWindowHandle){
+      $handle=[IntPtr]$live.NativeWindowHandle
+      $info=try{[CoffeeAccessible]::Query($target,$handle,$name,'read',$false)}catch{$null}
+      if($info){
+        switch($info.Role.ToString()){
+          'StaticText' {$node.role='text'}
+          'CheckButton' {$node.role='checkbox';$node.actions=@('set');$node.value=$info.Checked;$script:legacy[$id]=$handle}
+          'PushButton' {$node.role='button';$node.actions=@('invoke');$script:legacy[$id]=$handle}
+        }
+      }
+    }
     [void]$nodes.Add($node)
   }
   Confirm-Target
@@ -77,7 +165,7 @@ function Get-State {
 
 function Invoke-Control($Req) {
   $el=$script:elements[[string]$Req.ref]
-  if(!$el -or $el.Current.IsPassword -or !$el.Current.IsEnabled -or $el.Current.IsOffscreen -or $el.Current.Name -cne $Req.name) {throw 'Stale control'}
+  if(!$el -or $el.Current.IsPassword -or !$el.Current.IsEnabled -or $el.Current.IsOffscreen) {throw 'Stale control'}
   $ancestor=$el
   $walk=[Windows.Automation.TreeWalker]::ControlViewWalker
   for($i=0;$i -lt 64 -and $null -ne $ancestor;$i++){
@@ -86,6 +174,13 @@ function Invoke-Control($Req) {
   }
   if(!$ancestor -or $i -ge 64){throw 'Not in this window'}
   Confirm-Target
+  $handle=$script:legacy[[string]$Req.ref]
+  if($handle){
+    $action=if($Req.op -eq 'set' -and $Req.value -is [string]){'edit'}else{$Req.op}
+    if([IntPtr]$el.Current.NativeWindowHandle -ne $handle -or ![CoffeeAccessible]::Query($target,$handle,$Req.name,$action,$Req.value)){throw 'Changed legacy control'}
+    return @{}
+  }
+  if($el.Current.Name -cne $Req.name) {throw 'Stale control'}
   switch($Req.op){
     'invoke' { $el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
     'select' { $el.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }

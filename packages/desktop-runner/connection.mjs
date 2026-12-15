@@ -23,7 +23,7 @@ export async function pair(options,code) {
   return new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>ws.terminate(),12000);
     ws.once('open',()=>{
-      if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({v:1,code,name:options.name,publicKey}));
+      if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({v:2,code,name:options.name,publicKey}));
     });
     ws.once('message',data=>{
       try{
@@ -103,7 +103,7 @@ export function serve(config,desktop,window,report=()=>{}){
     if(closed)return;
     ws=connect(config,'/device');
     const alive=()=>{clearTimeout(silence);silence=setTimeout(()=>ws.terminate(),20000);};
-    ws.once('open',()=>{alive();send({v:1,window,maxAccess:desktop.maxAccess});});
+    ws.once('open',()=>{alive();send({v:2,window,maxAccess:desktop.maxAccess});});
     ws.on('ping',alive);
     ws.once('close',()=>{
       clearTimeout(silence);

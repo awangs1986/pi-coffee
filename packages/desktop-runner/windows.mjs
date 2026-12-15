@@ -5,7 +5,7 @@ import {join} from 'node:path';
 
 export function powershell(script,args,options={}) {
   const exe=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
-  return spawn(exe,['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL(script,import.meta.url)),...args],
+  return spawn(exe,['-NoProfile','-NonInteractive',script==='windows.ps1'?'-MTA':'-STA','-ExecutionPolicy','RemoteSigned','-File',fileURLToPath(new URL(script,import.meta.url)),...args],
     {windowsHide:true,stdio:['pipe','pipe','inherit'],...options});
 }
 

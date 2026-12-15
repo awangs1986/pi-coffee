@@ -4,11 +4,14 @@ This is the device half of the **Codex** desktop plugin. It is published with
 the Coffee packages, but is not a Pi extension. It does not require Pi, a
 second model account, OpenSSH, WSL, or an inbound port on the desktop.
 
+Use 0.1.1 with protocol v2. If you used the 0.1.0 preview, stop it, forget
+the earlier pairing on both ends, install in a new directory and pair again.
+
 ## Pair a computer
 
 1. Use Windows 11 x64 with a logged-in, unlocked desktop and Node ≥22.19.
    In this directory run `npm ci`, or verify the supplied SHA-256 and run
-   `npm install --global ./pi-coffee-desktop-runner-0.1.0.tgz`.
+   `npm install --global ./pi-coffee-desktop-runner-0.1.1.tgz`.
    [Configure the matching Server plugin](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md)
    on the Linux host. Keep this workflow on a trusted private network.
 2. From PI Coffee's top-left menu choose **桌面设备 → 生成配对码**.
@@ -36,9 +39,14 @@ second model account, OpenSSH, WSL, or an inbound port on the desktop.
   are respected. No automatically installed background service.
 - The assistant reads standard Windows UI Automation controls in one visible,
   non-minimized window. Custom canvases, nested windows and independently
-  elevated programs may not expose controls. It does not support global
+  elevated programs may not expose controls. Some WinForms controls report
+  only a generic pane. The companion can then use [Microsoft Active
+  Accessibility](https://learn.microsoft.com/en-us/windows/win32/winauto/edit-control)
+  for native child controls. Password controls are excluded from semantic
+  reads. Custom apps, images and OCR may still contain private text.
+  The desktop protocol does not support global
   input, arbitrary scripts, file access, or arbitrary shell commands through
-  the desktop protocol. A selected app may itself perform sensitive actions;
+  this connection. A selected app may itself perform sensitive actions;
   choose a safe window and use a test copy. Content in screenshots is visible
   to the authorized conversation. The assistant never captures the monitor.
 - Optional: set `COFFEE_DESKTOP_V4` to the absolute path of the locally
