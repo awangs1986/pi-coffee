@@ -1,5 +1,6 @@
 {
   "harness": "packages/harness",
   "lsp": "packages/lsp",
-  "context-handoff": "packages/context-handoff"
+  "context-handoff": "packages/context-handoff",
+  "desktop-runner": "packages/desktop-runner"
 }

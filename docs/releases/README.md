@@ -5,6 +5,13 @@ install one plugin directory or its built tarball. Each package.json owns its ve
 
 ## Install
 
+For [Desktop Runner](../../packages/desktop-runner/README.md), install the verified
+tarball on the target Windows computer using
+`npm install --global ./pi-coffee-desktop-runner-0.1.0.tgz`. Run
+`coffee-desktop --help`. Its matching Codex bridge ships in PI Coffee Server
+1.33. The Pi extension registration steps below apply only to Harness, LSP and
+Context Handoff.
+
 For a source checkout, choose a tested Git commit, build the selected directory,
 and install it with Pi's native manager:
 

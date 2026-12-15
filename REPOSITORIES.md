@@ -9,6 +9,10 @@ source authority; Gitea mirrors identical commits and layout. Each plugin's
 | Browser, gateway, Host, Relay, Pi/Codex/Claude adapters | [pi-coffee-server](https://github.com/awangs1986/pi-coffee-server) | [awangs/pi-coffee-server](http://gitea:3000/awangs/pi-coffee-server) | Root AGENTS.md, REPOSITORIES.md, docs/index.md |
 | Pi plugins and their releases | [pi-coffee](https://github.com/awangs1986/pi-coffee) | [awangs/pi-coffee](http://gitea:3000/awangs/pi-coffee) | This map, docs/index.md, selected package README |
 
+The independently installed [Desktop Runner](packages/desktop-runner/README.md)
+is a Windows companion, not a Pi extension. The built-in bridge and Codex MCP
+entry belong to [Server](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md).
+
 | Change | Directory | Package / version query |
 | --- | --- | --- |
 | Chat/Work policy, development prompt, Git, tool discovery | [packages/harness](packages/harness/README.md) | `pi-coffee-harness`; `/harness version` |

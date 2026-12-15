@@ -1,5 +1,8 @@
 # PI Coffee documentation index
 
+- [Desktop Runner 0.1.0](../packages/desktop-runner/README.md): device-side
+  companion for PI Coffee Server's built-in Codex desktop bridge.
+
 **Choose the source first: [repository/package map](../REPOSITORIES.md).**
 
 - Source placement and migration: [ADR-0022](adr/0022-versioned-plugin-monorepo.md), [backlog](../BACKLOG.md).
