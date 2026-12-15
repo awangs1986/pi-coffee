@@ -1,6 +1,6 @@
 {
   "name": "pi-coffee-desktop-runner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PI Coffee device-side desktop assistant for authorized Codex sessions",
   "type": "module",
   "engines": { "node": ">=22.19.0" },

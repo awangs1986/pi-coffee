@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
+
+- Use wire protocol v2. The earlier unmerged preview must be replaced.
+- Recognize WinForms child controls reported as empty UIA panes through
+  Microsoft Active Accessibility. Require ownership and independent edit-field
+  checks before reading content. Verify text, checkbox, button and protected
+  field handling on a transient Windows fixture.
+
+## 0.1.0 (unreleased preview)
 
 - Initial Windows companion for the PI Coffee Codex Desktop Runner. Pair with a
   pinned bridge, select a visible window locally and restrict each grant.

@@ -24,10 +24,15 @@ try{
  assert.equal(image?.mimeType,'image/jpeg');
  const sync=controls.find(c=>c.name==='Sync'),button=controls.find(c=>c.name==='Apply');
  assert.ok(sync&&button,'missing fixture controls');
+ assert.ok(!JSON.stringify(controls).includes('FixturePrivate'),'A password control must be omitted');
+ const field=controls.find(c=>c.role==='edit'&&c.value==='Before'&&c.actions.includes('set'));
+ assert.ok(field,'missing fixture edit control: '+JSON.stringify(controls.map(c=>[c.role,c.name,c.actions])));
  const result=await ui.call('local','action','run',{base:view,steps:[
+   {op:'set',ref:field.id,value:'Edited'},
    {op:'set',ref:sync.id,value:true},{op:'invoke',ref:button.id},
    {op:'wait',find:{role:'text',name:'Applied'},timeoutMs:1500}
  ]});
  assert.equal(result.status,'verified',JSON.stringify(result));
+ assert.equal(result.verifiedThrough,4);
  console.log('WINDOWS_UIA_OK',result.verifiedThrough,image.width,image.height);
 }finally{child.kill();driver?.close();await rm(temp,{recursive:true,force:true})}
