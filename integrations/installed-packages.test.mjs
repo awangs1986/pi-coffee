@@ -24,10 +24,15 @@ for (const piVersion of ['0.99.1', '1.0.0', '1.0.2', '1.0.4', '1.1.0']) test(`re
  try {
   execFileSync(process.execPath,['scripts/pack-plugins.mjs',join(root,'artifacts')],{stdio:'pipe'});
   const release=JSON.parse(await readFile(join(root,'artifacts/releases.json'),'utf8'));
-  assert.equal(release.plugins.length,3);
+  assert.deepEqual(release.plugins.map(p=>p.id).sort(),['context-handoff','desktop-runner','harness','lsp']);
+  const native=release.plugins.filter(p=>p.id!=='desktop-runner');
   for(const item of release.plugins){assert.equal(item.integrity,'sha512-'+createHash('sha512').update(await readFile(join(root,'artifacts',item.file))).digest('base64'));}
-  await writeFile(join(root,'package.json'),JSON.stringify({name:'synthetic-plugin-consumer',private:true,type:'module'}));
+  await writeFile(join(root,'package.json'),JSON.stringify({name:'synthetic-plugin-consumer',private:true,type:'module',
+    // Independent installs must not resolve a newer, incompatible codemode protocol.
+    overrides:Object.fromEntries(['pi-ai','pi-tui','pi-agent-core','pi-codemode','pi-mcp'].map(name=>['@earendil-works/'+name,piVersion]))}));
   execFileSync('npm',['install','--ignore-scripts','--no-audit','--no-fund',`@earendil-works/pi-coding-agent@${piVersion}`,'typebox@1.3.36',['1.0.4','1.1.0'].includes(piVersion)?'pi-web-access@0.37.0':'pi-web-access@0.35.0',['1.0.4','1.1.0'].includes(piVersion)?'pi-subagents@0.76.1':'pi-subagents@0.75.0',...release.plugins.map(p=>join(root,'artifacts',p.file))],{cwd:root,stdio:'pipe'});
+  const help=execFileSync(process.execPath,[join(root,'node_modules','pi-coffee-desktop-runner','device.mjs'),'--help'],{cwd:root,encoding:'utf8'});
+  assert.match(help,/coffee-desktop pair/);
   await mkdir(join(root,'work'));await mkdir(join(root,'agent'));
   await writeFile(join(root,'probe.mjs'), `
 import assert from 'node:assert/strict';
@@ -39,7 +44,7 @@ import {HANDOFF_REQUEST} from 'context-handoff/protocol';
 import {currentHarnessMode} from 'pi-coffee-harness';
 assert.equal(typeof HANDOFF_REQUEST,'string');assert.equal(typeof currentHarnessMode,'function');
 import {execFileSync} from 'node:child_process';
-const require=createRequire(import.meta.url),names=${JSON.stringify(release.plugins.map(p=>({name:p.name,version:p.version})))};
+const require=createRequire(import.meta.url),names=${JSON.stringify(native.map(p=>({name:p.name,version:p.version})))};
 const extensions=names.flatMap(p=>{const manifest=require(p.name+'/package.json');assert.equal(manifest.version,p.version);return manifest.pi.extensions.map(e=>join(dirname(require.resolve(p.name+'/package.json')),e));});
 const cli=join(process.cwd(),'node_modules/.bin/pi');
 for(const p of names)execFileSync(process.execPath,[cli,'install',dirname(require.resolve(p.name+'/package.json'))],{env:{...process.env,PI_CODING_AGENT_DIR:join(process.cwd(),'agent'),PI_OFFLINE:'1'},stdio:'pipe'});

@@ -1,0 +1,139 @@
+import {generateKeyPairSync} from 'node:crypto';
+import WebSocket from 'ws';
+import {request} from 'node:https';
+
+function connect(config,path) {
+  const url=new URL(config.url);
+  if(url.protocol!=='wss:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('Use wss://host:port');
+  if(!/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(config.fingerprint))throw Error('Check the server fingerprint');
+  url.pathname=path;
+  // Pin the complete leaf certificate before sending the one-time code or sharing any data.
+  const ws=new WebSocket(url,{handshakeTimeout:8000,followRedirects:false,maxPayload:65536,
+    minVersion:'TLSv1.3',cert:config.cert,key:config.key,rejectUnauthorized:false,perMessageDeflate:false});
+  let pinned=false;
+  ws.on('upgrade',res=>{pinned=res.socket.getPeerCertificate().fingerprint256===config.fingerprint;});
+  ws.on('error',()=>ws.terminate());
+  ws.on('open',()=>{if(!pinned)ws.terminate();});
+  return ws;
+}
+export async function pair(options,code) {
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1',
+    privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
+  const ws=connect(options,'/pair');
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>ws.terminate(),12000);
+    ws.once('open',()=>{
+      if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({v:1,code,name:options.name,publicKey}));
+    });
+    ws.once('message',data=>{
+      try{
+        const m=JSON.parse(data);
+        if(m.type!=='paired'||!m.certificate)throw Error();
+        resolve({url:options.url,name:options.name,fingerprint:options.fingerprint,id:m.id,cert:m.certificate,key:privateKey});
+      }catch{reject(Error('Invalid response'));}
+      ws.close();
+    });
+    ws.once('close',()=>{clearTimeout(timer);reject(Error('Pairing failed. Check code and server fingerprint.'));});
+  });
+}
+
+async function upload(config,id,image){
+  return new Promise((resolve,reject)=>{
+    const url=new URL('/evidence/'+id,config.url);
+    url.protocol='https:';
+    const req=request(url,{method:'POST',key:config.key,cert:config.cert,minVersion:'TLSv1.3',
+      agent:false,rejectUnauthorized:false,headers:{'content-type':image.mimeType,'content-length':image.data.length}},response=>{
+      response.resume();
+      if(response.statusCode===204)resolve();else reject(Error('Image refused'));
+    });
+    req.once('error',reject);
+    req.setTimeout(5000,()=>req.destroy(Error('Timeout')));
+    req.once('socket',socket=>socket.once('secureConnect',()=>{
+      if(socket.getPeerCertificate().fingerprint256!==config.fingerprint){req.destroy(Error('Wrong server'));return;}
+      req.end(image.data);
+    }));
+  });
+}
+function pack(result){
+  const {image,...body}=result;
+  for(const field of ['controls','changes']){
+    const rows=body[field];
+    if(!Array.isArray(rows))continue;
+    const header={...body};
+    delete header[field];
+    let remaining=7900-Buffer.byteLength(JSON.stringify(header));
+    for(let i=0;i<rows.length;i++){
+      remaining-=Buffer.byteLength(JSON.stringify(rows[i]))+1;
+      if(remaining>=0)continue;
+      body[field]=rows.slice(0,i);body.truncated=true;
+      if(field==='controls'&&i>0)body.nextOffset=body.offset+i;
+      break;
+    }
+  }
+  if(image)body.size={width:image.width,height:image.height};
+  return body;
+}
+
+// One assistant instance, one selected window and one grant at a time.
+// Reconnecting never resumes control. Old operations cannot send to the new socket.
+export function serve(config,desktop,window,report=()=>{}){
+  let closed=false,ws,epoch,lease,retry,timer,silence,backoff=500;
+  const send=message=>{
+    if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({...message,epoch}));
+  };
+  function stop(){
+    clearTimeout(timer);
+    desktop.stop();
+    if(lease)send({type:'stopped',grant:lease});
+    lease=undefined;
+    if(!closed)report('idle');
+  }
+  function renew(){clearTimeout(timer);timer=setTimeout(stop,15000);}
+  function open(){
+    if(closed)return;
+    ws=connect(config,'/device');
+    const alive=()=>{clearTimeout(silence);silence=setTimeout(()=>ws.terminate(),20000);};
+    ws.once('open',()=>{alive();send({v:1,window,maxAccess:desktop.maxAccess});});
+    ws.on('ping',alive);
+    ws.once('close',()=>{
+      clearTimeout(silence);
+      stop();epoch=undefined;
+      if(!closed){
+        report('disconnected');
+        retry=setTimeout(open,backoff+Math.random()*250);
+        backoff=Math.min(30000,backoff*2);
+      }
+    });
+    ws.on('message',data=>{
+      try{
+        const m=JSON.parse(data);
+        if(m.type==='ready'&&!epoch&&typeof m.epoch==='string'){
+          epoch=m.epoch;backoff=500;report('ready');return;
+        }
+        if(!epoch||m.epoch!==epoch)return;
+        if(m.type==='grant'){
+          if(lease||!desktop.grant(m.grant,m.access)){send({type:'stopped',grant:m.grant});return;}
+          lease=m.grant;
+          renew();send({type:'granted',grant:lease});report(m.access);
+          return;
+        }
+        if(!lease||lease!==m.grant)return;
+        if(m.type==='renew')renew();
+        else if(m.type==='stop')stop();
+        else if(m.type==='call'){
+          const issued=epoch;
+          void desktop.call(m.grant,m.id,m.tool,m.args).then(async result=>{
+            if(issued!==epoch||lease!==m.grant)return;
+            if(result.image){
+              try{await upload(config,m.id,result.image);}
+              catch{result.capture='unavailable';delete result.image;delete result.frame;}
+            }
+            if(issued===epoch&&lease===m.grant)send({type:'result',id:m.id,grant:m.grant,result:pack(result)});
+          }).catch(stop);
+        }
+      }catch{ws.terminate();}
+    });
+  }
+  open();
+  return {stop,close(){if(closed)return;closed=true;clearTimeout(retry);clearTimeout(silence);stop();ws?.terminate();}};
+}

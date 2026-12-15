@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0
+
+- Initial Windows companion for the PI Coffee Codex Desktop Runner. Pair with a
+  pinned bridge, select a visible window locally and restrict each grant.
+- Inspect scoped UI Automation controls and execute bounded ordered batches.
+  Verify state locally, return changes and optional single-window images.
+- Include explicit stop, local expiry, request receipts, conservative failure
+  handling and optional Computer Use Pro v4 capture and OCR.
+- Verify selections, expansion, scrolling and value changes by control identity.
+  Require a new postcondition for subsequent input after a click or invocation.
