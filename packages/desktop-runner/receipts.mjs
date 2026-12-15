@@ -45,6 +45,9 @@ export class Journal {
       try{await fd.writeFile(row);await fd.sync();previous=row;}
       finally{await fd.close();}
     };
+    // One durable reservation covers the entire validated batch. If we lose
+    // power mid-plan, no prefix can be assumed safe to repeat. Only the final
+    // receipt advances the durable verified count.
     await save('effect_unknown',0);
     return {save};
   }

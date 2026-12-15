@@ -78,7 +78,7 @@ export class Desktop {
       const end=performance.now()+(args.deadlineMs??8000);
       const record=await this.#journal.lookup(grant,id,args);
       if(record.result)return record.result;
-      const result=signal.aborted?{status:'stopped'}:performance.now()>=end?refuse('deadline'):await this.#run(args,signal,record.save,end);
+      const result=signal.aborted?{status:'stopped'}:performance.now()>=end?refuse('deadline'):await this.#run(args,signal,end);
       if(result.status==='effect_unknown')this.#uncertain=true;
       await record.save(result.status,result.verifiedThrough??0);
       return result;
@@ -140,7 +140,7 @@ export class Desktop {
     return {status:'observed',view:this.#view.id,controls:page,offset,ocrAvailable:!!this.driver.readText,
       ...(more?{nextOffset:offset+page.length}:{}),truncated:more||!!state.truncated,...extra};
   }
-  async #run(args,signal,save,end){
+  async #run(args,signal,end){
     if(this.#view?.id!==args.base||Date.now()-this.#view.issued>60_000)return refuse('stale_view');
     const previous=this.#view.state;
     const frame=this.#frame;
@@ -160,7 +160,6 @@ export class Desktop {
         if(step.op==='click'){
           const f=frame;
           if(!f||step.frame!==f.id||Date.now()-f.stamp>15000||index!==0||step.x>=f.image.width||step.y>=f.image.height)throw Error('stale_frame');
-          await save('effect_unknown',verifiedThrough);
           guard();
           pending=state;
           await this.driver.click(step,f.image,abort);
@@ -194,7 +193,6 @@ export class Desktop {
           if(step.op==='set'&&typeof control.value!==typeof step.value)throw Error('value_type');
           if(step.op==='scroll'&&!(control[['up','down'].includes(step.value)?'vertical':'horizontal']>=0))throw Error('not_actionable');
           if(matches(step,control)){verifiedThrough=index+1;continue;}
-          await save('effect_unknown',verifiedThrough);
           guard();
           pending=state;
           await this.driver.act({...step,ref:control.id},control,abort);

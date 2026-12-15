@@ -10,3 +10,5 @@
   handling and optional Computer Use Pro v4 capture and OCR.
 - Verify selections, expansion, scrolling and value changes by control identity.
   Require a new postcondition for subsequent input after a click or invocation.
+- Cancel pending uploads on stop and drain the current operation before
+  acknowledging that the device can accept another grant.

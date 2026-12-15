@@ -56,7 +56,10 @@ second model account, OpenSSH, WSL, or an inbound port on the desktop.
   Application-side effects already submitted cannot be undone by Stop.
 - Reports omit images unless requested. Control grants expire if the browser
   stops renewing. Device keys and bounded receipt digests stay in the current
-  Windows profile; neither belongs in the checkout or logs.
+  Windows profile. Each batch records a durable reservation and a final
+  outcome. A crash in between leaves an unknown effect and prevents replay.
+  Stop acknowledges cancellation after the pending call and image transfer
+  have exited. If a blocked Windows worker exits, share the window again.
 - Run `npm run check` for the device fixture suite. In an interactive
   Windows test session run `node test/windows-smoke.mjs` against a transient
   fixture, not a production document.
