@@ -70,7 +70,7 @@ async function launch(){
 async function main(){
   const op=process.argv[2]||'start';
   if(op==='--help'||op==='-h'){
-    console.log('coffee-desktop pair | start | forget\nPair once, select one window locally, stop with Ctrl+Alt+F9.');
+    console.log('coffee-desktop pair | start | forget\nCodex and Pi: pair once, select a window locally and confirm access in the conversation. Stop with Ctrl+Alt+F9.');
     return;
   }
   await mkdir(root,{mode:0o700,recursive:true});

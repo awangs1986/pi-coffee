@@ -208,3 +208,12 @@ test('expired outcomes become unknown without a new write',async t=>{
  assert.deepEqual(await client.receipt('lease1','past',digest),{status:'effect_unknown'});
  assert.equal(ui.clicks,1);
 });
+
+test('the companion CLI describes inline confirmation for Codex and Pi without a special chat command',async()=>{
+ const {execFileSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const help=execFileSync(process.execPath,[fileURLToPath(new URL('../device.mjs',import.meta.url)),'--help'],{encoding:'utf8'});
+ assert.match(help,/Codex and Pi/);
+ assert.match(help,/confirm.*conversation/i);
+ assert.doesNotMatch(help,/\/desktop\b/);
+});

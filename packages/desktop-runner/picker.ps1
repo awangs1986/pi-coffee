@@ -20,7 +20,7 @@ $win.FormBorderStyle='FixedDialog'
 $win.MaximizeBox=$false
 $label=New-Object Windows.Forms.Label
 $label.SetBounds(18,12,480,28)
-$label.Text='Share one window with Codex on this device:'
+$label.Text='Share one window with PI Coffee (Codex and Pi):'
 $targets=New-Object Windows.Forms.ComboBox
 $targets.SetBounds(18,44,470,30)
 $targets.DropDownStyle='DropDownList'
