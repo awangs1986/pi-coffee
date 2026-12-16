@@ -1,17 +1,29 @@
 # PI Coffee Desktop Runner · Windows companion
 
-This is the device half of the **Codex** desktop plugin. It is published with
+This is the device half of the **PI Coffee** desktop plugin. It is published with
 the Coffee packages, but is not a Pi extension. It does not require Pi, a
 second model account, OpenSSH, WSL, or an inbound port on the desktop.
 
-Use 0.2.0 with protocol v2. If you used the 0.1.0 preview, stop it, forget
+Use 0.2.1 with protocol v2. If you used the 0.1.0 preview, stop it, forget
 the earlier pairing on both ends, install in a new directory and pair again.
+
+## SSH-assisted desktops in Server 1.35
+
+Select **同时共享窗口** in /sshme or **关联桌面** on the saved test computer.
+Sign in to Windows and SSH as the same user. Each authenticated share creates
+one empty random marker in the current user's LOCALAPPDATA/.coffee-desktop.
+The Host checks its existence on the selected Windows SSH connection before
+issuing a grant. Closing the socket removes this marker. A process crash may
+leave an inert file. No file contents are read and an old name is never reused.
+If verification fails, check the account and reconnect. Independent /desktop
+sharing remains available without SSH. The command and transfer channels are
+unchanged. Existing v2 pairings can be retained.
 
 ## Pair a computer
 
 1. Use Windows 11 x64 with a logged-in, unlocked desktop and Node ≥22.19.
    In this directory run `npm ci`, or verify the supplied SHA-256 and run
-   `npm install --global ./pi-coffee-desktop-runner-0.2.0.tgz`.
+   `npm install --global ./pi-coffee-desktop-runner-0.2.1.tgz`.
    [Configure the matching Server plugin](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md)
    on the Linux host. Keep this workflow on a trusted private network.
 2. From PI Coffee's top-left menu choose **桌面设备 → 生成配对码**.
@@ -23,16 +35,16 @@ the earlier pairing on both ends, install in a new directory and pair again.
    the application's main window. Leave input unchecked to share read-only.
    Keep the picker and console open. The title of the selected window is
    shared with your account. No other windows are listed to the model.
-4. In an idle Codex conversation enter `/desktop`, refresh devices and choose
+4. In an idle Coffee conversation enter `/desktop`, refresh devices and choose
    the window. To perform actions, both the picker and Web must allow them.
-   Ask Codex to inspect the shared window. Use a disposable project copy
+   Ask the agent to inspect the shared window. Use a disposable project copy
    for the first write. Keep the PI Coffee tab visible during control.
 5. Stop from the Web badge, use Ctrl+Alt+F9 on Windows, or close the picker.
    Use **解除配对** in Web to revoke the device and `coffee-desktop forget`
    on the computer to remove its local key before re-pairing. Closing Web
    alone does not log you out of the paired device.
 
-## Observation and action choices in 0.2.0
+## Observation and action choices in 0.2.1
 
 Use Server 1.34. The existing v2 pairing still works. Start a fresh sharing session
 after installing the update. No extra model, signed-in service or browser port is required.

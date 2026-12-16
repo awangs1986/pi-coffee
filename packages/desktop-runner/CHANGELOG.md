@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Support Server 1.35 SSHME and test-computer association with a per-connection profile marker.
+- Keep the same standalone v2 pairing, local consent, window scope and action receipts.
+
 ## 0.2.0
 
 - Add scoped observation differences, semantic routines, timing and guarded client-area comparisons.
