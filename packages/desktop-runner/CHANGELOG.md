@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Add scoped observation differences, semantic routines, timing and guarded client-area comparisons.
+- Offer optional Windows Graphics Capture and explicitly granted fullscreen capture. Include source and upstream notices.
+- Add a cooperative, opt-in test game port with short movement leases and independent state checks. No model dependency.
+- Keep v2 pairing and the existing view/control boundary. Use the matching Server 1.34 bridge for the new tool inputs.
+
 ## 0.1.1
 
 - Use wire protocol v2. The earlier unmerged preview must be replaced.

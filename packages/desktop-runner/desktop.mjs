@@ -1,5 +1,6 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {label,Memory,pulseValid,validState,when,safeRoutine,difference as diff} from './realtime.mjs';
 import {Journal} from './receipts.mjs';
 
 const string=(v,n=128)=>typeof v==='string'&&v.length>0&&v.length<=n&&!v.includes('\0');
@@ -7,6 +8,12 @@ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).
 const duration=(v,max)=>Number.isInteger(v)&&v>0&&v<=max;
 const refuse=reason=>({status:'refused',reason});
 function valid(step) {
+  if(step?.op==='pulse')return exact(step,['op','key','durationMs','metric','direction'])&&pulseValid(step);
+  if(step?.when!==undefined){
+    const {when:c,...action}=step;
+    return ['set','select','expand','invoke','scroll'].includes(action.op)&&exact(c,['name','role','value'])&&
+      string(c.role,40)&&string(c.name)&&(string(c.value,512)||typeof c.value==='boolean')&&valid(action);
+  }
   if(!exact(step,['op','ref','find','value','timeoutMs','frame','x','y']))return false;
   if(step.op==='click')return exact(step,['op','frame','x','y'])&&string(step.frame)&&[step.x,step.y].every(n=>Number.isInteger(n)&&n>=0&&n<8192);
   if(!['invoke','select','set','expand','scroll','wait','check'].includes(step.op))return false;
@@ -20,16 +27,6 @@ function valid(step) {
   if(step.op==='scroll')return ['up','down','left','right'].includes(step.value);
   if(step.op==='wait'&&step.value===undefined)return true;
   return typeof step.value==='boolean'||(typeof step.value==='string'&&step.value.length<=512&&!step.value.includes('\0'));
-}
-function diff(before,after) {
-  const old=new Map(before.map(c=>[c.id,c]));
-  const changes=[];
-  for(const c of after){
-    if(JSON.stringify(old.get(c.id))!==JSON.stringify(c))changes.push(c);
-    old.delete(c.id);
-  }
-  for(const id of old.keys())changes.push({id,removed:true});
-  return changes;
 }
 const locate=(state,step)=>state.controls.filter(c=>step.ref?c.id===step.ref:c.role===step.find.role&&c.name===step.find.name);
 function matches(step,control,previous){
@@ -48,7 +45,7 @@ function matches(step,control,previous){
 }
 
 export class Desktop {
-  #journal; #lease; #busy=false; #view; #uncertain=false; #frame;
+  #visualBase; #memory=new Memory(); #journal; #lease; #busy=false; #view; #uncertain=false; #frame;
   constructor({driver,dir,identity,maxAccess}) {
     this.driver=driver;this.identity=identity;this.maxAccess=maxAccess;
     this.#journal=new Journal(dir);
@@ -60,6 +57,8 @@ export class Desktop {
     return true;
   }
   stop(){
+    this.#memory.clear();this.#visualBase=undefined;
+    this.driver.reset?.();
     this.#lease?.controller.abort();this.#lease=undefined;
     this.#view=undefined;this.#frame=undefined;
   }
@@ -69,18 +68,43 @@ export class Desktop {
     if(this.#busy)return refuse('busy');
     this.#busy=true;
     const {signal}=lease.controller;
+    const started=performance.now();
     try{
-      if(tool==='inspect')return await this.#inspect(args,signal);
+      if(tool==='inspect'){
+        const result=await this.#inspect(args,signal);
+        return {...result,timing:{deviceMs:Math.round(performance.now()-started),observationMs:result.visual?.ageMs??null}};
+      }
       if(tool!=='run'||lease.access!=='control')return refuse('view_only');
       if(this.#uncertain)return {status:'effect_unknown',reason:'inspect_before_replanning'};
-      if(!exact(args,['base','steps','deadlineMs','evidence'])||!string(args.base)||!Array.isArray(args.steps)||!args.steps.length||args.steps.length>12||
+      if(!exact(args,['base','steps','deadlineMs','evidence','routine','remember']))return refuse('bad_plan');
+      const submitted=args;
+      if(args.routine!==undefined){
+        if(!label(args.routine)||args.steps!==undefined||args.remember!==undefined)return refuse('bad_plan');
+        const steps=this.#memory.plan(args.routine);
+        if(!steps)return refuse('routine_missing');
+        args={...args,steps};
+      }
+      if(!string(args.base)||!Array.isArray(args.steps)||!args.steps.length||args.steps.length>12||
         !args.steps.every(valid)||!duration(args.deadlineMs??8000,15000)||!['none','on_exception','final'].includes(args.evidence??'none'))return refuse('bad_plan');
+      if(args.remember!==undefined&&(!label(args.remember)||!safeRoutine(args.steps)))return refuse('routine_refused');
+      const pulses=args.steps.filter(s=>s.op==='pulse');
+      if(pulses.length&&(!this.driver.game||!this.driver.pulse||!this.driver.gameState||
+        pulses.reduce((n,s)=>n+s.durationMs,0)>(args.deadlineMs??8000)))return refuse('game_unavailable');
       const end=performance.now()+(args.deadlineMs??8000);
-      const record=await this.#journal.lookup(grant,id,args);
+      const record=await this.#journal.lookup(grant,id,submitted);
       if(record.result)return record.result;
+      if(args.remember&&(this.#memory.plan(args.remember)||this.#memory.names().length>=8)){
+        await record.save('refused',0);
+        return refuse('routine_refused');
+      }
       const result=signal.aborted?{status:'stopped'}:performance.now()>=end?refuse('deadline'):await this.#run(args,signal,end);
       if(result.status==='effect_unknown')this.#uncertain=true;
       await record.save(result.status,result.verifiedThrough??0);
+      if(!signal.aborted&&result.status==='verified'&&args.remember&&result.sentThrough>0&&!result.skipped?.length){
+        this.#memory.save(args.remember,args.steps);
+        result.remembered=args.remember;
+      }
+      result.timing={...result.timing,deviceMs:Math.round(performance.now()-started)};
       return result;
     }catch{
       if(tool==='run'){this.#uncertain=true;return {status:'effect_unknown',reason:'receipt_unavailable'};}
@@ -99,12 +123,17 @@ export class Desktop {
     const image=await this.driver.capture(signal);
     signal.throwIfAborted();
     if(!image||image.identity!==this.identity||!Buffer.isBuffer(image.data)||image.data.length>262144)throw Error('capture_unavailable');
-    if(image.clickable)this.#frame={id:randomUUID(),stamp:Date.now(),image};
-    return {image,frame:this.#frame?.id};
+    const ageMs=Math.max(0,Math.ceil(image.ageMs??0));
+    if(!Number.isFinite(ageMs)||ageMs>15000)throw Error('stale_frame');
+    if(image.clickable){
+      const {data,...metadata}=image;
+      this.#frame={id:randomUUID(),stamp:performance.now()-ageMs,image:metadata};
+    }
+    return {image,frame:this.#frame?.id,visual:{source:image.source??'external',seq:image.seq,fallback:image.fallback??undefined,ageMs,changed:image.changed}};
   }
   async #inspect(args,signal) {
     const offset=args?.offset??0;
-    if(!exact(args,['query','image','ocr','offset'])||args.query!==undefined&&!string(args.query)||args.image!==undefined&&typeof args.image!=='boolean'||
+    if(!exact(args,['query','image','ocr','offset','since'])||args.since!==undefined&&!string(args.since)||args.query!==undefined&&!string(args.query)||args.image!==undefined&&typeof args.image!=='boolean'||
       args.ocr!==undefined&&typeof args.ocr!=='boolean'||args.ocr&&args.image||
       !Number.isInteger(offset)||offset<0||offset>255)return refuse('bad_query');
     this.#view=undefined;this.#frame=undefined;
@@ -135,14 +164,38 @@ export class Desktop {
     const controls=state.controls.filter(c=>!query||[c.name,c.role,c.id].some(v=>v?.toLowerCase().includes(query)));
     const page=controls.slice(offset,offset+60);
     const more=offset+page.length<controls.length;
-    this.#view={id:randomUUID(),state,issued:Date.now()};
+    const game=this.driver.game?await this.driver.gameState(signal):null;
+    signal.throwIfAborted();
+    this.#view={id:randomUUID(),state,issued:performance.now(),game};
+    if(validState(game))extra.game=game;
+    // Suppress only a byte-identical image of the same scope. The luma grid is
+    // a hint, and cannot justify dropping a small colour or text change.
+    if(extra.image){
+      const hash=createHash('sha256').update(extra.image.data).digest('hex');
+      const scope=JSON.stringify([args.query??'',offset,extra.visual.source,extra.image.width,extra.image.height]);
+      const last=this.#visualBase;
+      if(last&&args.since===last.view&&last.hash===hash&&last.scope===scope&&performance.now()-last.at<60000){
+        extra.visual.unchanged=true;
+        delete extra.image;delete extra.frame;this.#frame=undefined;
+      }
+      this.#visualBase={view:this.#view.id,hash,scope,at:performance.now()};
+    }else this.#visualBase=undefined;
+    if(this.#lease?.access==='control')extra.routines=this.#memory.names();
     this.#uncertain=false;
-    return {status:'observed',view:this.#view.id,controls:page,offset,ocrAvailable:!!this.driver.readText,
+    return {status:'observed',view:this.#view.id,...this.#memory.report(args,this.#view.id,page,more||state.truncated),offset,ocrAvailable:!!this.driver.readText,
       ...(more?{nextOffset:offset+page.length}:{}),truncated:more||!!state.truncated,...extra};
   }
   async #run(args,signal,end){
-    if(this.#view?.id!==args.base||Date.now()-this.#view.issued>60_000)return refuse('stale_view');
+    if(this.#view?.id!==args.base||performance.now()-this.#view.issued>60_000)return refuse('stale_view');
+    this.#visualBase=undefined;
     const previous=this.#view.state;
+    let game=this.#view.game;
+    if(args.steps.some(s=>s.op==='pulse')&&!validState(game))return refuse('game_unavailable');
+    const skipped=[];
+    const timing={dispatchMs:null,appResponseMs:null,observationMs:null};
+    let dispatchAt;
+    const sent=()=>{timing.dispatchMs=(timing.dispatchMs??0)+Math.round(performance.now()-dispatchAt);dispatchAt=performance.now();};
+    const confirmed=()=>{if(dispatchAt!==undefined)timing.appResponseMs=(timing.appResponseMs??0)+Math.round(performance.now()-dispatchAt);dispatchAt=undefined;};
     const frame=this.#frame;
     this.#frame=undefined;
     this.#view=undefined;
@@ -157,12 +210,37 @@ export class Desktop {
         if(step.find&&state.truncated)throw Error('ambiguous');
         if(pending&&!['wait','check'].includes(step.op))throw Error('verify_before_next_input');
         let subject;
-        if(step.op==='click'){
+        if(step.when&&!when(state,step.when)){skipped.push(index+1);continue;}
+        if(step.op==='pulse'){
+          const before=await this.driver.gameState(abort);
+          if(!validState(before)||!validState(game)||game.epoch!==before.epoch||game.scene!==before.scene||game.seq!==before.seq||before.released!==before.seq)throw Error('game_changed');
+          guard();
+          pending=state;dispatchAt=performance.now();
+          const dispatched=()=>{sent();sentThrough=index+1;};
+          await this.driver.pulse(step,before,abort,dispatched);
+          if(sentThrough!==index+1)dispatched();
+          const until=Math.min(end,performance.now()+400);
+          for(;;){
+            guard();
+            const after=await this.driver.gameState(abort);
+            if(!validState(after)||before.epoch!==after.epoch||before.scene!==after.scene||after.seq>before.seq+1)throw Error('game_changed');
+            if(after.seq===before.seq+1&&after.released===after.seq&&(after[step.metric]-before[step.metric])*step.direction>0){
+              game=after;pending=undefined;verifiedThrough=index+1;confirmed();break;
+            }
+            if(performance.now()>=until)throw Error('no_readback');
+            await delay(25,null,{signal:abort});
+          }
+          state=await this.#scan(abort);
+          continue;
+        }else if(step.op==='click'){
           const f=frame;
-          if(!f||step.frame!==f.id||Date.now()-f.stamp>15000||index!==0||step.x>=f.image.width||step.y>=f.image.height)throw Error('stale_frame');
+          if(!f||step.frame!==f.id||performance.now()-f.stamp>15000||index!==0||step.x>=f.image.width||step.y>=f.image.height)throw Error('stale_frame');
           guard();
           pending=state;
-          await this.driver.click(step,f.image,abort);
+          dispatchAt=performance.now();timing.observationMs=Math.round(dispatchAt-f.stamp);
+          try{await this.driver.click(step,f.image,abort);}
+          catch(error){if(error.notSent===true)pending=undefined;throw error;}
+          sent();
         }else if(['wait','check'].includes(step.op)){
           const until=Math.min(end,performance.now()+(step.timeoutMs??2000));
           // A condition that already held is not evidence of a preceding input.
@@ -179,7 +257,7 @@ export class Desktop {
             pause=Math.min(400,pause*2);
             state=await this.#scan(abort);
           }
-          pending=undefined;verifiedThrough=index+1;
+          pending=undefined;verifiedThrough=index+1;confirmed();
           continue;
         }else{
           const found=locate(state,step);
@@ -192,10 +270,12 @@ export class Desktop {
           if(!control.actions.includes(step.op)||control.enabled===false)throw Error('not_actionable');
           if(step.op==='set'&&typeof control.value!==typeof step.value)throw Error('value_type');
           if(step.op==='scroll'&&!(control[['up','down'].includes(step.value)?'vertical':'horizontal']>=0))throw Error('not_actionable');
-          if(matches(step,control)){verifiedThrough=index+1;continue;}
+          if(matches(step,control)){verifiedThrough=index+1;skipped.push(index+1);continue;}
           guard();
           pending=state;
+          dispatchAt=performance.now();
           await this.driver.act({...step,ref:control.id},control,abort);
+          sent();
         }
         sentThrough=index+1;
         this.#frame=undefined;
@@ -205,17 +285,19 @@ export class Desktop {
           const read=locate(state,step);
           if(read.length!==1||read[0].id!==subject.id||read[0].role!==subject.role||
             !matches(step,read[0],subject))throw Error('no_readback');
-          pending=undefined;verifiedThrough=index+1;
+          pending=undefined;verifiedThrough=index+1;confirmed();
         }
       }
       if(pending)status='delivered';
     }catch(error){
       status=pending?'effect_unknown':signal.aborted?'stopped':verifiedThrough?'needs_decision':'refused';
-      reason=abort.aborted?'stopped_or_timed_out':/^(missing|ambiguous|not_actionable|no_readback|condition_not_met|unchanged_condition|verify_before_next_input|stale_ref|stale_frame|value_type|deadline|target_changed)$/.test(error.message)?error.message:'driver_error';
+      reason=abort.aborted?'stopped_or_timed_out':/^(missing|ambiguous|not_actionable|no_readback|condition_not_met|unchanged_condition|verify_before_next_input|stale_ref|stale_frame|value_type|deadline|target_changed|stale_target|game_changed|game_unavailable)$/.test(error.message)?error.message:'driver_error';
     }
-    const result={status,reason,sentThrough,verifiedThrough,changes:diff(previous.controls,state.controls)};
+    const result={status,reason,sentThrough,verifiedThrough,timing,changes:diff(previous.controls,state.controls)};
+    if(skipped.length)result.skipped=skipped;
+    if(validState(game)&&!pending&&args.steps.some(s=>s.op==='pulse'))result.game=game;
     if(!abort.aborted&&['verified','delivered'].includes(status)){
-      this.#view={state,id:randomUUID(),issued:Date.now()};
+      this.#view={state,id:randomUUID(),issued:performance.now(),game};
       result.nextView=this.#view.id;
     }
     if(!abort.aborted&&(args.evidence==='final'||args.evidence==='on_exception'&&status!=='verified')){

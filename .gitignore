@@ -3,3 +3,7 @@ dist/
 artifacts/
 *.tgz
 coverage/
+
+packages/desktop-runner/CoffeeGraphics.dll
+packages/desktop-runner/DxHarness.exe
+packages/desktop-runner/fixture-*/

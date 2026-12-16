@@ -4,14 +4,14 @@ This is the device half of the **Codex** desktop plugin. It is published with
 the Coffee packages, but is not a Pi extension. It does not require Pi, a
 second model account, OpenSSH, WSL, or an inbound port on the desktop.
 
-Use 0.1.1 with protocol v2. If you used the 0.1.0 preview, stop it, forget
+Use 0.2.0 with protocol v2. If you used the 0.1.0 preview, stop it, forget
 the earlier pairing on both ends, install in a new directory and pair again.
 
 ## Pair a computer
 
 1. Use Windows 11 x64 with a logged-in, unlocked desktop and Node ≥22.19.
    In this directory run `npm ci`, or verify the supplied SHA-256 and run
-   `npm install --global ./pi-coffee-desktop-runner-0.1.1.tgz`.
+   `npm install --global ./pi-coffee-desktop-runner-0.2.0.tgz`.
    [Configure the matching Server plugin](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md)
    on the Linux host. Keep this workflow on a trusted private network.
 2. From PI Coffee's top-left menu choose **桌面设备 → 生成配对码**.
@@ -32,6 +32,54 @@ the earlier pairing on both ends, install in a new directory and pair again.
    on the computer to remove its local key before re-pairing. Closing Web
    alone does not log you out of the paired device.
 
+## Observation and action choices in 0.2.0
+
+Use Server 1.34. The existing v2 pairing still works. Start a fresh sharing session
+after installing the update. No extra model, signed-in service or browser port is required.
+
+- The local picker defaults to a window. Automatic mode tries PrintWindow first
+  and falls back to WGC if the client is blank or unavailable. The optional
+  external v4 override only applies to automatic mode and stays read-only for pixels.
+- Build the optional CoffeeGraphics.dll before starting the source checkout using
+  `./build-graphics.ps1` from an x64 Windows PowerShell session with the Windows
+  10/11 SDK. The offline Windows bundle includes the built DLL. Without it the
+  picker omits WGC and DXGI. Keep the DLL beside the scripts. Never download a
+  replacement at runtime.
+- DXGI is an explicit opt-in for a test window covering one display. It checks
+  visibility, foreground, bounds and overlapping windows on both sides of the
+  capture. Other windows and protected content can prevent capture. A display
+  timeout can fall back to that specific window via WGC. The device avoids
+  retrying duplication for 30 seconds. An unavailable capture grants no click.
+- `inspect` accepts `since` from a prior observation of the same scope. Apply
+  updated controls by id and removed markers. Replace the page on reset. An
+  identical image may be omitted, without a clickable token. Omit since for a
+  fresh picture. The change rectangle uses original image pixels prior to
+  transport resizing and is a hint only. Use returned image coordinates for click.
+- `run` accepts a `when` condition on semantic actions. The named role and
+  value must be readable and unique. Only verified plans using unique find
+  selectors without coordinate, key or text writes may be remembered by name.
+  Recall with a new base and `routine` instead of steps. At most eight names
+  live in RAM for ten minutes or until the grant ends. They cannot start a task.
+- For game development, enable actions and the additional movement checkbox
+  **only in an owned test build**. Normal applications cannot use pulse.
+  Compile GamePort.cs into the x64 Windows test build. Create CoffeeGamePort
+  with the HWND after creation and route its registered message to Receive in
+  the window procedure. Return the provided answer when handled. Read Held
+  on the UI thread on every tick, then Publish the real scene id, integer x,
+  y and unwrapped yaw. See test/DxHarness.cs for a complete integration.
+  Poll Held every tick even when idle. Do not translate it into global keys.
+  Test commands expire after 30–750 ms. Use the observed coordinates to specify
+  an expected metric and sign, e.g. D, 240 ms, x, +1. Do not infer that an
+  unmodified DirectInput or Raw Input game accepts these messages.
+- In a dedicated Windows test session compile test/DxHarness.cs and GamePort.cs
+  with the 64-bit .NET Framework csc compiler, targeting winexe with System.Drawing
+  and System.Windows.Forms references and output DxHarness.exe. Run
+  `node test/windows-realtime.mjs rt dx11-flip:normal,dx12:bare wgc` or omit
+  the last arguments to exercise all four default cases. Only the explicit
+  `rt dx11-flip:full dxgi` fixture requests a display-sized window.
+- Remove the sharing grant before switching versions. To roll back use the
+  previous installation in its own directory. Keep the same paired device profile.
+
 ## Scope and limitations
 
 - The picker and the driver are fixed local Windows PowerShell scripts, run
@@ -48,7 +96,7 @@ the earlier pairing on both ends, install in a new directory and pair again.
   input, arbitrary scripts, file access, or arbitrary shell commands through
   this connection. A selected app may itself perform sensitive actions;
   choose a safe window and use a test copy. Content in screenshots is visible
-  to the authorized conversation. The assistant never captures the monitor.
+  to the authorized conversation. The default only requests the selected window. Explicit fullscreen sharing also permits a display capture under the restrictions below.
 - Optional: set `COFFEE_DESKTOP_V4` to the absolute path of the locally
   installed Computer Use Pro v4 `computer-use/server.ts` with Bun and its
   WGC sidecar installed. It supplies observation-only window images or

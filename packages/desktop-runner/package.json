@@ -1,12 +1,12 @@
 {
   "name": "pi-coffee-desktop-runner",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "PI Coffee device-side desktop assistant for authorized Codex sessions",
   "type": "module",
   "engines": { "node": ">=22.19.0" },
   "bin": { "coffee-desktop": "./device.mjs" },
   "exports": { ".": "./desktop.mjs" },
-  "files": ["*.mjs", "*.ps1", "README.md", "CHANGELOG.md"],
+  "files": ["*.mjs", "*.ps1", "*.cs", "CoffeeGraphics.dll", "THIRD-PARTY.md", "README.md", "CHANGELOG.md"],
   "scripts": { "build": "node --check device.mjs", "check": "npm run build && node --test test/*.test.mjs" },
   "dependencies": { "ws": "8.21.3" }
 }

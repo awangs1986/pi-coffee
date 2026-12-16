@@ -46,10 +46,10 @@ async function launch(){
     for await(const line of lines){
       const choice=JSON.parse(line);
       if(driver)throw Error('Duplicate window selection');
-      driver=windowsDriver(choice.handle,close);
+      driver=windowsDriver(choice.handle,close,{capture:choice.capture,game:choice.game});
       const current=await driver.scan();
       if(current.identity!==choice.identity)throw Error('The selected window has changed');
-      if(process.env.COFFEE_DESKTOP_V4){
+      if(process.env.COFFEE_DESKTOP_V4&&choice.capture==='auto'){
         const {v4Capture}=await import('./v4.mjs');
         sidecar=v4Capture(process.env.COFFEE_DESKTOP_V4,choice.handle);
         const read=async(signal,view)=>{

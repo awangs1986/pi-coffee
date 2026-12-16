@@ -13,7 +13,7 @@ for(const [id,path] of Object.entries(paths)){
  if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version))throw new Error(`${id} requires an independent semantic version`);
  const leaves=value=>typeof value==='string'?[value]:Object.values(value??{}).flatMap(leaves);
  const desktop=id==='desktop-runner';
- const entries=[...(desktop?['native.ps1','picker.ps1','windows.ps1','windows.mjs','v4.mjs','connection.mjs','receipts.mjs']:manifest.pi.extensions),...leaves(manifest.exports),...leaves(manifest.bin),
+ const entries=[...(desktop?['native.ps1','picker.ps1','windows.ps1','windows.mjs','v4.mjs','connection.mjs','receipts.mjs','realtime.mjs','VisualGuard.cs','GamePort.cs','Graphics.cs','build-graphics.ps1','THIRD-PARTY.md']:manifest.pi.extensions),...leaves(manifest.exports),...leaves(manifest.bin),
   ...(manifest.pi?.skills??[]).map(skill=>skill+'/SKILL.md')];
  // Fail before npm can run a prepare hook and mask an incomplete build.
  for(const entry of entries){

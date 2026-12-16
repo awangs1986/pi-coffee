@@ -30,7 +30,7 @@ export function v4Capture(path,handle){
     signal.addEventListener('abort',close,{once:true});
     try{
       if(!initialized){
-        await send('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'coffee-desktop',version:'0.1.1'}},1);
+        await send('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'coffee-desktop',version:'0.2.0'}},1);
         await send('notifications/initialized',{});
         initialized=true;
       }
