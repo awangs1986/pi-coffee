@@ -4,6 +4,7 @@ import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {homedir,tmpdir,hostname} from 'node:os';
 import {join} from 'node:path';
 import {pair,serve} from './connection.mjs';
+import {externalReader} from './capture.mjs';
 import {Desktop} from './desktop.mjs';
 import {powershell,windowsDriver} from './windows.mjs';
 
@@ -31,11 +32,11 @@ async function launch(){
   const state=join(dir,'status');
   await writeFile(state,'Starting');
   const picker=powershell('picker.ps1',['-StatePath',state]);
-  let connection,driver,sidecar,closed=false;
+  let connection,driver,closed=false;
   let writing=Promise.resolve();
   const close=()=>{
     if(closed)return;
-    closed=true;connection?.close();driver?.close();sidecar?.close();picker.kill();
+    closed=true;connection?.close();driver?.close();picker.kill();
   };
   process.once('SIGINT',close);
   process.once('SIGTERM',close);
@@ -49,21 +50,11 @@ async function launch(){
       driver=windowsDriver(choice.handle,close,{capture:choice.capture,game:choice.game});
       const current=await driver.scan();
       if(current.identity!==choice.identity)throw Error('The selected window has changed');
+      const desktop=new Desktop({driver,dir:root,identity:current.identity,maxAccess:choice.access});
       if(process.env.COFFEE_DESKTOP_V4&&choice.capture==='auto'){
         const {v4Capture}=await import('./v4.mjs');
-        sidecar=v4Capture(process.env.COFFEE_DESKTOP_V4,choice.handle);
-        const read=async(signal,view)=>{
-          const before=await driver.scan(signal);
-          if(before.identity!==choice.identity)throw Error('Window changed');
-          const image=await sidecar.read(signal,view);
-          const after=await driver.scan(signal);
-          if(after.identity!==choice.identity)throw Error('Window changed');
-          return {...image,identity:after.identity,clickable:false};
-        };
-        driver.capture=signal=>read(signal,'image');
-        driver.readText=signal=>read(signal,'ocr');
+        desktop.useCapture(externalReader(()=>v4Capture(process.env.COFFEE_DESKTOP_V4,choice.handle),current.identity));
       }
-      const desktop=new Desktop({driver,dir:root,identity:current.identity,maxAccess:choice.access});
       if(closed||picker.exitCode!==null)break;
       connection=serve(config,desktop,choice.title.replace(/[\x00-\x1f]/g,' ').slice(0,160),status=>{
         if(!closed)writing=writing.then(()=>writeFile(state,status)).catch(close);

@@ -10,9 +10,9 @@ and [Gitea awangs/pi-coffee](http://gitea:3000/awangs/pi-coffee) share one sourc
 | Harness | [packages/harness](packages/harness/README.md) | 0.1.4 |
 | LSP | [packages/lsp](packages/lsp/README.md) | 0.4.4 |
 | Context Handoff | [packages/context-handoff](packages/context-handoff/README.md) | 0.2.0-experimental.3 |
-| Desktop Runner for Codex · Windows companion | [packages/desktop-runner](packages/desktop-runner/README.md) | 0.2.0 |
+| Desktop Runner for Codex and Pi · Windows companion | [packages/desktop-runner](packages/desktop-runner/README.md) | 0.3.0 |
 
-The Windows companion talks to the [built-in Server bridge](https://github.com/awangs1986/pi-coffee-server/tree/main/packages/desktop-runner).
+The Windows companion talks to the [built-in Server bridge](https://github.com/awangs1986/pi-coffee-server/tree/codex/desktop-router/packages/desktop-runner).
 Install it with npm on the computer sharing the window. It has no Pi dependency.
 
 Versions are independent. Each plugin has its own manifest, lockfile, changelog,

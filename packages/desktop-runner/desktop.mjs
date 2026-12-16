@@ -1,6 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {label,Memory,pulseValid,validState,when,safeRoutine,difference as diff} from './realtime.mjs';
+import {WindowCapture} from './capture.mjs';
 import {Journal} from './receipts.mjs';
 
 const string=(v,n=128)=>typeof v==='string'&&v.length>0&&v.length<=n&&!v.includes('\0');
@@ -45,11 +46,19 @@ function matches(step,control,previous){
 }
 
 export class Desktop {
-  #visualBase; #memory=new Memory(); #journal; #lease; #busy=false; #view; #uncertain=false; #frame;
+  #captureSource; #visualBase; #memory=new Memory(); #journal; #lease; #busy=false; #view; #uncertain=false; #frame;
   constructor({driver,dir,identity,maxAccess}) {
     this.driver=driver;this.identity=identity;this.maxAccess=maxAccess;
     this.#journal=new Journal(dir);
+    this.#captureSource=new WindowCapture(driver,identity);
   }
+  useCapture(reader){
+    if(this.#busy)throw Error('Finish the current batch before switching capture');
+    this.#captureSource.use(reader);
+    this.#view=undefined;this.#frame=undefined;this.#visualBase=undefined;
+    this.#memory.clear();this.driver.reset?.();
+  }
+  receipt(grant,id,digest){return this.#journal.read(grant,id,digest);}
   grant(id,access) {
     if(this.#busy||!string(id)||!['view','control'].includes(access)||access==='control'&&this.maxAccess!=='control')return false;
     this.stop();
@@ -60,6 +69,7 @@ export class Desktop {
     this.#memory.clear();this.#visualBase=undefined;
     this.driver.reset?.();
     this.#lease?.controller.abort();this.#lease=undefined;
+    this.#captureSource.reset();
     this.#view=undefined;this.#frame=undefined;
   }
   async call(grant,id,tool,args){
@@ -120,7 +130,7 @@ export class Desktop {
   }
   async #capture(signal) {
     this.#frame=undefined;
-    const image=await this.driver.capture(signal);
+    const image=await this.#captureSource.read(signal);
     signal.throwIfAborted();
     if(!image||image.identity!==this.identity||!Buffer.isBuffer(image.data)||image.data.length>262144)throw Error('capture_unavailable');
     const ageMs=Math.max(0,Math.ceil(image.ageMs??0));
@@ -140,7 +150,7 @@ export class Desktop {
     let state=await this.#scan(signal);
     let extra={};
     if(args.ocr){
-      const read=await this.driver.readText?.(signal).catch(()=>undefined);
+      const read=await this.#captureSource.read(signal,true).catch(()=>undefined);
       signal.throwIfAborted();
       if(read&&read.identity!==this.identity)return refuse('target_changed');
       if(typeof read?.text==='string'){
@@ -182,7 +192,7 @@ export class Desktop {
     }else this.#visualBase=undefined;
     if(this.#lease?.access==='control')extra.routines=this.#memory.names();
     this.#uncertain=false;
-    return {status:'observed',view:this.#view.id,...this.#memory.report(args,this.#view.id,page,more||state.truncated),offset,ocrAvailable:!!this.driver.readText,
+    return {status:'observed',view:this.#view.id,...this.#memory.report(args,this.#view.id,page,more||state.truncated),offset,ocrAvailable:this.#captureSource.ocr,
       ...(more?{nextOffset:offset+page.length}:{}),truncated:more||!!state.truncated,...extra};
   }
   async #run(args,signal,end){

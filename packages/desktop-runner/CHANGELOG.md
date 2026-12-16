@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Add read-only outcome lookup for Server 1.36 after a dropped response. Retain existing v2 enrollment, window grants and action checks.
+- Isolate optional capture readers. Start the external reader on demand, release it on stop and invalidate old references when switching.
+- Include an opt-in Windows fixture for browser and native CLI integration checks. Synthetic mode must be explicitly selected.
+
 ## 0.2.1
 
 - Support Server 1.35 SSHME and test-computer association with a per-connection profile marker.

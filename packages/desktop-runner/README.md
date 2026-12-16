@@ -4,27 +4,29 @@ This is the device half of the **PI Coffee** desktop plugin. It is published wit
 the Coffee packages, but is not a Pi extension. It does not require Pi, a
 second model account, OpenSSH, WSL, or an inbound port on the desktop.
 
-Use 0.2.1 with protocol v2. If you used the 0.1.0 preview, stop it, forget
+Use 0.3.0 with protocol v2. If you used the 0.1.0 preview, stop it, forget
 the earlier pairing on both ends, install in a new directory and pair again.
 
-## SSH-assisted desktops in Server 1.35
+## SSH-assisted desktops in Server 1.36
 
-Select **同时共享窗口** in /sshme or **关联桌面** on the saved test computer.
+Ask Codex or Pi to check the application in an ordinary conversation. Use
+`/sshme` for your own computer. Work tasks use the saved Windows test
+computer. When the agent needs a window, confirm the request in the conversation.
 Sign in to Windows and SSH as the same user. Each authenticated share creates
 one empty random marker in the current user's LOCALAPPDATA/.coffee-desktop.
 The Host checks its existence on the selected Windows SSH connection before
 issuing a grant. Closing the socket removes this marker. A process crash may
 leave an inert file. No file contents are read and an old name is never reused.
-If verification fails, check the account and reconnect. Independent /desktop
-sharing remains available without SSH. The command and transfer channels are
+If verification fails, check the account and reconnect. A standalone Chat window
+can still be shared without SSH. The command and transfer channels are
 unchanged. Existing v2 pairings can be retained.
 
 ## Pair a computer
 
 1. Use Windows 11 x64 with a logged-in, unlocked desktop and Node ≥22.19.
    In this directory run `npm ci`, or verify the supplied SHA-256 and run
-   `npm install --global ./pi-coffee-desktop-runner-0.2.1.tgz`.
-   [Configure the matching Server plugin](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md)
+   `npm install --global ./pi-coffee-desktop-runner-0.3.0.tgz`.
+   [Configure the matching Server plugin](https://github.com/awangs1986/pi-coffee-server/blob/codex/desktop-router/docs/spec/computer-use-core.md)
    on the Linux host. Keep this workflow on a trusted private network.
 2. From PI Coffee's top-left menu choose **桌面设备 → 生成配对码**.
    Run `node device.mjs pair` (installed command: `coffee-desktop pair`).
@@ -35,18 +37,18 @@ unchanged. Existing v2 pairings can be retained.
    the application's main window. Leave input unchecked to share read-only.
    Keep the picker and console open. The title of the selected window is
    shared with your account. No other windows are listed to the model.
-4. In an idle Coffee conversation enter `/desktop`, refresh devices and choose
-   the window. To perform actions, both the picker and Web must allow them.
-   Ask the agent to inspect the shared window. Use a disposable project copy
-   for the first write. Keep the PI Coffee tab visible during control.
+4. Ask the agent to read the shared window. In the inline request choose
+   the window, then confirm. Viewing is the default. To perform actions, both
+   the picker and Web must allow them. Use a disposable copy for the first
+   write. Keep the PI Coffee tab visible. Changing tasks ends sharing.
 5. Stop from the Web badge, use Ctrl+Alt+F9 on Windows, or close the picker.
    Use **解除配对** in Web to revoke the device and `coffee-desktop forget`
    on the computer to remove its local key before re-pairing. Closing Web
    alone does not log you out of the paired device.
 
-## Observation and action choices in 0.2.1
+## Observation and action choices in 0.3.0
 
-Use Server 1.34. The existing v2 pairing still works. Start a fresh sharing session
+Use Server 1.36. The existing v2 pairing still works. Start a fresh sharing session
 after installing the update. No extra model, signed-in service or browser port is required.
 
 - The local picker defaults to a window. Automatic mode tries PrintWindow first
@@ -91,6 +93,22 @@ after installing the update. No extra model, signed-in service or browser port i
   `rt dx11-flip:full dxgi` fixture requests a display-sized window.
 - Remove the sharing grant before switching versions. To roll back use the
   previous installation in its own directory. Keep the same paired device profile.
+
+## Capture and recovery
+
+- The optional reader implements version 1 of the capture interface. Provide
+  `source`, `capture(signal)` and optionally `readText(signal)`, `reset()` and
+  `close()`. Install it with `desktop.useCapture(reader)` between operations.
+  Pass `null` to restore native capture. Switching readers invalidates previous
+  frames, views and routines. Only the native driver can issue click coordinates.
+- The external helper starts on demand. Stopping a share releases the helper.
+  A controls-only task does not start it.
+- The Host can ask a paired assistant for the outcome of its last batch after
+  a disconnect. The original operation, grant and plan digest must match.
+  This query cannot renew access or dispatch input. Uncertain results require
+  a fresh inspection. The journal limits storage to 4096 entries and removes
+  expired entries during subsequent writes. Lookup expires after 24 hours.
+  Older v2 assistants still share a window but cannot confirm lost results.
 
 ## Scope and limitations
 

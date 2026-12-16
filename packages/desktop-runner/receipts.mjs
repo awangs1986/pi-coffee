@@ -12,6 +12,21 @@ export class Journal {
   constructor(dir) {
     this.dir=join(dir,'receipts');
   }
+  // This path cannot reserve an operation or re-enable a previous lease.
+  async read(grant,id,digest) {
+    const unknown={status:'effect_unknown'};
+    if(![grant,id].every(v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v))||
+       typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))return unknown;
+    const path=join(this.dir,hash(grant+'\0'+id));
+    try{
+      const info=await stat(path);
+      if(!info.isFile()||info.size>512||Date.now()-info.mtimeMs>=ttl)return unknown;
+      const row=JSON.parse(await readFile(path,'utf8'));
+      if(row.digest!==digest||!['verified','delivered','refused','effect_unknown','stopped','needs_decision'].includes(row.status)||
+         !Number.isInteger(row.verifiedThrough)||row.verifiedThrough<0||row.verifiedThrough>12)return unknown;
+      return {status:row.status,verifiedThrough:row.verifiedThrough};
+    }catch{return unknown;}
+  }
   async lookup(grant,id,plan) {
     await mkdir(this.dir,{recursive:true,mode:0o700});
     const path=join(this.dir,hash(grant+'\0'+id));

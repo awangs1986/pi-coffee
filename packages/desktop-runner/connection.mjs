@@ -110,7 +110,7 @@ export function serve(config,desktop,window,report=()=>{},profile=process.platfo
       if(profile){
         try{marker=shareMarker(profile);}catch{report('standalone only');}
       }
-      send({v:2,window,maxAccess:desktop.maxAccess,marker:marker?.id});
+      send({v:2,window,maxAccess:desktop.maxAccess,marker:marker?.id,receiptLookup:typeof desktop.receipt==='function'});
     });
     ws.on('ping',alive);
     ws.once('close',()=>{
@@ -130,6 +130,14 @@ export function serve(config,desktop,window,report=()=>{},profile=process.platfo
           epoch=m.epoch;backoff=500;report('ready');return;
         }
         if(!epoch||m.epoch!==epoch)return;
+        if(m.type==='receipt'&&typeof desktop.receipt==='function'){
+          // The old operation can be queried after reconnect. It never becomes an active grant.
+          const issued=epoch;
+          void desktop.receipt(m.previousGrant,m.id,m.digest).then(result=>{
+            if(!closed&&issued===epoch)send({type:'receipt',query:m.query,id:m.id,result});
+          }).catch(()=>{});
+          return;
+        }
         if(m.type==='grant'){
           if(lease||running||!desktop.grant(m.grant,m.access)){send({type:'stopped',grant:m.grant});return;}
           lease=m.grant;

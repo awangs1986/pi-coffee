@@ -185,3 +185,26 @@ test('truncated control trees do not imply selector uniqueness',async t=>{
  assert.equal(result.status,'refused');assert.equal(result.reason,'ambiguous');
  assert.equal(ui.clicks,0);
 });
+test('a fresh assistant can confirm a lost receipt without a grant or another input',async t=>{
+ const {client,ui,body,make}=await fixture(t);
+ await client.call('lease1','op-2','run',body);
+ client.stop();
+ const restarted=make();
+ const {createHash}=await import('node:crypto');
+ const digest=createHash('sha256').update(JSON.stringify(body)).digest('hex');
+ assert.deepEqual(await restarted.receipt('lease1','op-2',digest),{status:'verified',verifiedThrough:4});
+ assert.deepEqual(await restarted.receipt('lease1','op-2','0'.repeat(64)),{status:'effect_unknown'});
+ assert.deepEqual(await restarted.receipt('other','op-2',digest),{status:'effect_unknown'});
+ assert.equal((await restarted.call('lease1','op-2','run',body)).status,'refused');
+ assert.equal(ui.clicks,1);
+});
+test('expired outcomes become unknown without a new write',async t=>{
+ const {client,ui,body}=await fixture(t);
+ const {createHash}=await import('node:crypto');
+ const digest=createHash('sha256').update(JSON.stringify(body)).digest('hex');
+ await client.call('lease1','past','run',body);
+ client.stop();
+ t.mock.timers.enable({apis:['Date'],now:Date.now()+86401000});
+ assert.deepEqual(await client.receipt('lease1','past',digest),{status:'effect_unknown'});
+ assert.equal(ui.clicks,1);
+});

@@ -109,3 +109,48 @@ test('movement without an acknowledged neutral tick blocks the next pulse',async
  assert.equal(r.verifiedThrough,0);
  assert.equal(driver.hits,1);
 });
+test('switching a capture adapter invalidates old coordinates and restores native capture without a new agent',async t=>{
+ const {desktop,driver,see,run}=await rig(t);
+ const first=await see({image:true});
+ let closed=0;
+ const other={version:1,source:'reader',async capture(){
+   return {identity:'test',data:Buffer.from('second'),width:160,height:90,clickable:true};
+ },async readText(){return {identity:'test',text:'Text only'};},close(){closed++;}};
+ desktop.useCapture(other);
+ const wrong=await run(first.view,[{op:'click',x:1,y:1,frame:first.frame}]);
+ assert.equal(wrong.status,'refused');
+ const read=await see({image:true});
+ assert.equal(read.visual.source,'reader');
+ assert.equal(read.frame,undefined,'a read-only adapter never grants click access');
+ assert.equal((await see({ocr:true})).ocr,'Text only');
+ assert.throws(()=>desktop.useCapture({...other,version:99}));
+ desktop.useCapture(null);
+ assert.equal(closed,1);
+ const last=await see({image:true});
+ assert.equal(last.visual.source,'window');assert.ok(last.frame);
+ assert.equal(driver.hits,0);
+ desktop.stop();
+ assert.equal((await see()).status,'refused');
+});
+
+test('external readers open on demand, close on revocation and start fresh on the next share',async t=>{
+ const {desktop,see}=await rig(t);
+ const {externalReader}=await import('../capture.mjs');
+ let starts=0,closed=0;
+ desktop.useCapture(externalReader(()=>{
+  starts++;
+  return {async read(){return {data:Buffer.from('second'),width:160,height:90};},close(){closed++;}};
+ },'test'));
+ await see();
+ assert.equal(starts,0);
+ assert.equal((await see({image:true})).visual?.source,'v4');
+ assert.equal(starts,1);
+ desktop.stop();
+ assert.equal(closed,1);
+ assert.equal((await see()).status,'refused');
+ desktop.grant('one','view');
+ assert.equal((await see({image:true})).visual?.source,'v4');
+ assert.equal(starts,2);
+ desktop.useCapture(null);
+ assert.equal(closed,2);
+});
