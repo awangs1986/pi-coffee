@@ -8,7 +8,8 @@ import {externalReader} from './capture.mjs';
 import {Desktop} from './desktop.mjs';
 import {powershell,windowsDriver} from './windows.mjs';
 
-const root=join(process.env.LOCALAPPDATA||homedir(),'.coffee-desktop');
+// The signed-in assistant is unpacked directly beneath its paired profile.
+const root=process.argv[2]==='assist'?join(import.meta.dirname,'..'):join(process.env.LOCALAPPDATA||homedir(),'.coffee-desktop');
 const configFile=join(root,'device.json');
 
 async function enroll(){
@@ -75,6 +76,7 @@ async function main(){
   }
   await mkdir(root,{mode:0o700,recursive:true});
   if(op==='forget'){await rm(configFile,{force:true});console.log('Local pairing removed. Also forget this device in PI Coffee.');return;}
+  if(op==='assist')return (await import('./automatic.mjs')).automatic(root,process.argv[3]);
   if(op==='pair'){
     if(await readFile(configFile,'utf8').then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))throw Error('Already paired; use forget first.');
     await enroll();return;

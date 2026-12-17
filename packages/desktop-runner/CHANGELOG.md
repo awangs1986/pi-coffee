@@ -1,3 +1,7 @@
+## 0.3.1
+
+On-demand SSH deployment for Windows. Visible stop panel, non-elevated interactive launch, bounded window discovery and fresh observations on switching.
+
 # Changelog
 
 ## 0.3.0

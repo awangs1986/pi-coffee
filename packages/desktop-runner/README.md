@@ -149,3 +149,7 @@ after installing the update. No extra model, signed-in service or browser port i
 - Run `npm run check` for the device fixture suite. In an interactive
   Windows test session run `node test/windows-smoke.mjs` against a transient
   fixture, not a production document.
+
+### 0.3.1 on-demand assistance
+
+PI Coffee can provision this companion on a paired Windows SSH target. It uses an existing logged-in desktop with a visible stop panel. Ctrl+Alt+F9 ends the session. No logon trigger or background service is installed. An offline or ambiguous desktop requires a normal Windows login. Agent window selection uses a fresh identity for each application. Manual start and the original window picker remain available. The automatic path does not enable game input or monitor capture.

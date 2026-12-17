@@ -1,4 +1,4 @@
-param([string]$DeviceName, [string]$StatePath)
+param([string]$DeviceName, [string]$StatePath, [switch]$Automatic)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 . "$PSScriptRoot\native.ps1"
@@ -51,11 +51,24 @@ $stop.SetBounds(210,182,274,36)
 $stop.Text='Stop sharing (Ctrl+Alt+F9)'
 $stop.Add_Click({$win.Close()})
 $win.Controls.AddRange(@($label,$targets,$inputAllowed,$game,$capture,$start,$stop))
+if($Automatic){
+ $win.Text='PI Coffee Desktop - Remote assistance'
+ $win.StartPosition='Manual'
+ $win.SetDesktopLocation(12,12)
+ $win.Height=137
+ $targets.Visible=$inputAllowed.Visible=$game.Visible=$capture.Visible=$start.Visible=$false
+ $stop.SetBounds(18,48,470,36)
+ $label.Text='Connecting to PI Coffee...'
+}
 $script:selected=$null
 $timer=New-Object Windows.Forms.Timer
 $timer.Interval=350
 $timer.Add_Tick({
  try {
+  if($Automatic){
+    $label.Text='PI Coffee: '+[IO.File]::ReadAllText($StatePath)
+    return
+  }
   if($script:selected){
     if((Get-WindowIdentity $script:selected.Handle) -cne $script:selected.Identity){$win.Close();return}
     $value=[IO.File]::ReadAllText($StatePath)
@@ -65,8 +78,14 @@ $timer.Add_Tick({
 })
 $win.Add_Shown({
  if(![CoffeeWindow]::RegisterHotKey($win.Handle,1,3,0x78)){
+   if($Automatic){[Console]::WriteLine('hotkey_unavailable');$win.Close();return}
    [void][Windows.Forms.MessageBox]::Show('Ctrl+Alt+F9 is already in use. Sharing is disabled.')
    $win.Close();return
+ }
+ if($Automatic){
+   $timer.Start()
+   [Console]::WriteLine('ready')
+   return
  }
  foreach($proc in Get-Process){
    try {
