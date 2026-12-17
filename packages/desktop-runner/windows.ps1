@@ -1,9 +1,10 @@
-param([Int64]$Window)
+param([Int64]$Window,[ValidateSet('auto','print','wgc','dxgi')][string]$CaptureMode='auto',[switch]$Game)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::InputEncoding=New-Object Text.UTF8Encoding($false)
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 . "$PSScriptRoot\native.ps1"
+Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition ([IO.File]::ReadAllText("$PSScriptRoot\VisualGuard.cs"))
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
 # Some .NET Framework WinForms controls expose only a generic UIA Pane.
 # Read the native child control's accessibility role, never guess by caption.
@@ -213,49 +214,135 @@ function Invoke-Control($Req) {
   }
   @{}
 }
-function Get-Image {
+if($Game){Add-Type -TypeDefinition ([IO.File]::ReadAllText("$PSScriptRoot\GamePort.cs"))}
+function Read-Game {
+  if(!$Game){throw 'Game unavailable'}
+  $v=[CoffeeGamePort]::Read($target)
+  if(!$v){return @{game=$null}}
+  return @{game=@{epoch=$v[0];seq=$v[1];scene=$v[2];x=$v[3];y=$v[4];yaw=$v[5];released=$v[6]}}
+}
+function Invoke-Game($Req) {
+  if(!$Game){throw 'Game unavailable'}
+  if(![CoffeeGamePort]::Send($target,$Req.epoch,$Req.seq,$Req.scene,[string]$Req.key,$Req.durationMs)){throw 'Game refused'}
+  return @{}
+}
+$script:sample=0
+$script:displayCooldown=$null
+$script:graphics=$false
+function Read-ClientImage($Source,$Bounds){
+  $r=$Bounds
+  if($Source -eq 'print'){
+    $bmp=New-Object Drawing.Bitmap($r.Width,$r.Height)
+    try{
+      $g=[Drawing.Graphics]::FromImage($bmp)
+      $dc=$g.GetHdc()
+      try{if(![CoffeeWindow]::PrintWindow($target,$dc,2)){throw 'Capture unavailable'}}
+      finally{$g.ReleaseHdc($dc);$g.Dispose()}
+      return $bmp
+    } catch {$bmp.Dispose();throw}
+  }
+  if(!$script:graphics){
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [void][Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'CoffeeGraphics.dll'))
+    $script:graphics=$true
+  }
+  if($Source -eq 'dxgi'){
+    if($CaptureMode -ne 'dxgi' -or ![VisualGuard]::ScreenOwner($target,$r)){throw 'Display not approved'}
+    $bmp=[OutputCapture]::Capture($r)
+    if(![VisualGuard]::ScreenOwner($target,$r)){$bmp.Dispose();throw 'Display changed'}
+    return $bmp
+  }
+  return [WindowCapture]::Capture($target)
+}
+function Get-Image($Point){
   $bounds=New-Object CoffeeWindow+Bounds
   if(![CoffeeWindow]::GetWindowRect($target,[ref]$bounds)){throw 'Window moved'}
   $w=$bounds.right-$bounds.left
   $h=$bounds.bottom-$bounds.top
   if($w -lt 1 -or $h -lt 1 -or [long]$w*$h -gt 12000000){throw 'Invalid frame'}
-  $bmp=New-Object Drawing.Bitmap($w,$h)
-  try{
-    $g=[Drawing.Graphics]::FromImage($bmp)
-    $dc=$g.GetHdc()
-    try{if(![CoffeeWindow]::PrintWindow($target,$dc,2)){throw 'Capture unavailable'}}
-    finally{$g.ReleaseHdc($dc);$g.Dispose()}
-    $light=$false
-    for($i=1;$i -le 6;$i++){
-      for($j=1;$j -le 6;$j++){
-        if($bmp.GetPixel([int]($i*($w-1)/7),[int]($j*($h-1)/7)).GetBrightness() -gt 0.03){$light=$true}
+  $rect=[Drawing.Rectangle]::FromLTRB($bounds.left,$bounds.top,$bounds.right,$bounds.bottom)
+  $old=if($Point){[VisualGuard]::Take()}
+  if($Point -and !$old){throw 'Expired'}
+  $sources=if($CaptureMode -eq 'auto'){@('print','wgc')}else{@($CaptureMode)}
+  if($Point){$sources=@($script:lastSource)}
+  $fallback=$null
+  if(!$Point -and $CaptureMode -eq 'dxgi' -and $script:displayCooldown -and $script:displayCooldown.ElapsedMilliseconds -lt 30000){
+    if(![VisualGuard]::ScreenOwner($target,$rect)){throw 'Display changed'}
+    $sources=@('wgc')
+    $fallback='display_cooldown'
+  }
+  foreach($source in $sources){
+    $bmp=$null
+    try{
+      Confirm-Target
+      $sw=[Diagnostics.Stopwatch]::StartNew()
+      try{$bmp=Read-ClientImage $source $rect}
+      catch{
+        # A failed ownership/protection check is terminal. Only a timeout
+        # may switch to a new capture of the already authorised window.
+        if($source -ne 'dxgi' -or $Point -or $_.Exception.GetBaseException() -isnot [TimeoutException]){throw}
+        if(![VisualGuard]::ScreenOwner($target,$rect)){throw 'Display changed'}
+        Confirm-Target
+        $source='wgc'
+        $fallback='display_timeout'
+        $script:displayCooldown=[Diagnostics.Stopwatch]::StartNew()
+        $bmp=Read-ClientImage $source $rect
       }
-    }
-    if(!$light){throw 'Black frame'}
-    [double]$scale=[Math]::Min(1.0,[Math]::Min(1280.0/$w,896.0/$h))
-    for($i=0;$i -lt 4;$i++){
-      $small=New-Object Drawing.Bitmap($bmp,[int]($w*$scale),[int]($h*$scale))
-      $stream=New-Object IO.MemoryStream
-      try{
-        $small.Save($stream,[Drawing.Imaging.ImageFormat]::Jpeg)
-        if($stream.Length -le 262144){
-          $hash=[Security.Cryptography.SHA256]::Create()
-          try {$digest=[Convert]::ToBase64String($hash.ComputeHash($stream.ToArray()))} finally {$hash.Dispose()}
-          Confirm-Target
-          return @{image=[Convert]::ToBase64String($stream.ToArray());width=$small.Width;height=$small.Height;
-            left=$bounds.left;top=$bounds.top;w=$w;h=$h;digest=$digest;clickable=([CoffeeWindow]::GetForegroundWindow() -eq $target)}
-        }
-      }finally{$stream.Dispose();$small.Dispose()}
-      $scale*=0.7
-    }
-    throw 'Image budget exceeded'
-  }finally{$bmp.Dispose()}
+      $area=$rect
+      if($source -eq 'wgc' -and ($bmp.Width -ne $w -or $bmp.Height -ne $h)){
+        $area=[VisualGuard]::Frame($target)
+        if(!$rect.Contains($area)){throw 'Outside window'}
+      }
+      if($bmp.Width -ne $area.Width -or $bmp.Height -ne $area.Height){throw 'Geometry mismatch'}
+      $vision=New-Object VisualGuard($target,$bmp,$area.X,$area.Y,$source)
+      if(!$vision.visible){throw 'Blank client'}
+      $again=New-Object CoffeeWindow+Bounds
+      if(![CoffeeWindow]::GetWindowRect($target,[ref]$again) -or $again.left -ne $rect.X -or $again.top -ne $rect.Y -or $again.right -ne $rect.Right -or $again.bottom -ne $rect.Bottom){throw 'Window changed'}
+      Confirm-Target
+      if($Point){
+        if(!$vision.Allows($old,$Point.px,$Point.py)){throw 'Target changed'}
+        if($CaptureMode -eq 'dxgi' -and ![VisualGuard]::ScreenOwner($target,$rect)){throw 'Display changed'}
+        return $true
+      }
+      [double]$scale=[Math]::Min(1.0,[Math]::Min(1280.0/$area.Width,896.0/$area.Height))
+      for($i=0;$i -lt 4;$i++){
+        $small=New-Object Drawing.Bitmap($bmp,[int]($area.Width*$scale),[int]($area.Height*$scale))
+        $stream=New-Object IO.MemoryStream
+        try{
+          $small.Save($stream,[Drawing.Imaging.ImageFormat]::Jpeg)
+          if($stream.Length -le 262144){
+            Confirm-Target
+            if($CaptureMode -eq 'dxgi' -and ![VisualGuard]::ScreenOwner($target,$rect)){throw 'Display changed'}
+            $script:sample++
+            $script:displayWidth=$small.Width
+            $script:displayHeight=$small.Height
+            $script:displayBounds=$area
+            $script:lastSource=$source
+            $changed=$vision.Remember()
+            return @{image=[Convert]::ToBase64String($stream.ToArray());width=$small.Width;height=$small.Height;
+              seq=$script:sample;source=$source;fallback=$fallback;ageMs=$sw.ElapsedMilliseconds;changed=@($changed);
+              clickable=($vision.detail -and [CoffeeWindow]::GetForegroundWindow() -eq $target)}
+          }
+        }finally{$stream.Dispose();$small.Dispose()}
+        $scale*=0.7
+      }
+      throw 'Image budget exceeded'
+    }catch{
+      if($Point -or $CaptureMode -ne 'auto' -or $source -ne 'print'){throw}
+    }finally{if($bmp){$bmp.Dispose()}}
+  }
+  throw 'No frame'
 }
 function Invoke-Point($Req){
-  $now=Get-Image
-  if(!$now.clickable -or $now.digest -cne $Req.digest -or $now.left -ne $Req.left -or $now.top -ne $Req.top -or $now.w -ne $Req.w -or $now.h -ne $Req.h){throw 'Image is stale'}
-  $x=$now.left+[Math]::Floor($Req.x*$now.w/$now.width)
-  $y=$now.top+[Math]::Floor($Req.y*$now.h/$now.height)
+  try{
+    if($Req.seq -ne $script:sample -or [CoffeeWindow]::GetForegroundWindow() -ne $target){throw 'Stale'}
+    $r=$script:displayBounds
+    $x=$r.X+[Math]::Floor($Req.x*$r.Width/$script:displayWidth)
+    $y=$r.Y+[Math]::Floor($Req.y*$r.Height/$script:displayHeight)
+    $ok=Get-Image @{px=$x;py=$y}
+    if(!$ok){throw 'No evidence'}
+    Confirm-Target
+  } catch {return @{error='stale_target';notSent=$true}}
   if(![CoffeeWindow]::Click($target,$x,$y)){throw 'Point refused'}
   @{}
 }
@@ -265,7 +352,10 @@ while($null -ne ($line=[Console]::ReadLine())){
     Confirm-Target
     $row=switch($req.method){
       'scan' { Get-State }
-      'capture' { Get-Image }
+      'gameState' { Read-Game }
+      'pulse' { Invoke-Game $req }
+      'capture' { Get-Image $null }
+      'reset' { [VisualGuard]::Reset(); $script:displayCooldown=$null; @{} }
       'act' { Invoke-Control $req }
       'click' { Invoke-Point $req }
       default { throw 'Invalid method' }

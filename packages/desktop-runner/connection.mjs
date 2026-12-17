@@ -1,3 +1,4 @@
+import {shareMarker} from './marker.mjs';
 import {generateKeyPairSync} from 'node:crypto';
 import WebSocket from 'ws';
 import {request} from 'node:https';
@@ -76,7 +77,7 @@ function pack(result){
 
 // One assistant instance, one selected window and one grant at a time.
 // Reconnecting never resumes control. Old operations cannot send to the new socket.
-export function serve(config,desktop,window,report=()=>{}){
+export function serve(config,desktop,window,report=()=>{},profile=process.platform==='win32'?process.env.LOCALAPPDATA:undefined){
   let closed=false,ws,epoch,lease,retry,timer,silence,running,transfer,backoff=500;
   const send=message=>{
     if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({...message,epoch}));
@@ -103,9 +104,17 @@ export function serve(config,desktop,window,report=()=>{}){
     if(closed)return;
     ws=connect(config,'/device');
     const alive=()=>{clearTimeout(silence);silence=setTimeout(()=>ws.terminate(),20000);};
-    ws.once('open',()=>{alive();send({v:2,window,maxAccess:desktop.maxAccess});});
+    let marker;
+    ws.once('open',()=>{
+      alive();
+      if(profile){
+        try{marker=shareMarker(profile);}catch{report('standalone only');}
+      }
+      send({v:2,window,maxAccess:desktop.maxAccess,marker:marker?.id,receiptLookup:typeof desktop.receipt==='function'});
+    });
     ws.on('ping',alive);
     ws.once('close',()=>{
+      marker?.close();
       clearTimeout(silence);
       stop();epoch=undefined;
       if(!closed){
@@ -121,6 +130,14 @@ export function serve(config,desktop,window,report=()=>{}){
           epoch=m.epoch;backoff=500;report('ready');return;
         }
         if(!epoch||m.epoch!==epoch)return;
+        if(m.type==='receipt'&&typeof desktop.receipt==='function'){
+          // The old operation can be queried after reconnect. It never becomes an active grant.
+          const issued=epoch;
+          void desktop.receipt(m.previousGrant,m.id,m.digest).then(result=>{
+            if(!closed&&issued===epoch)send({type:'receipt',query:m.query,id:m.id,result});
+          }).catch(()=>{});
+          return;
+        }
         if(m.type==='grant'){
           if(lease||running||!desktop.grant(m.grant,m.access)){send({type:'stopped',grant:m.grant});return;}
           lease=m.grant;

@@ -4,10 +4,12 @@ import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {homedir,tmpdir,hostname} from 'node:os';
 import {join} from 'node:path';
 import {pair,serve} from './connection.mjs';
+import {externalReader} from './capture.mjs';
 import {Desktop} from './desktop.mjs';
 import {powershell,windowsDriver} from './windows.mjs';
 
-const root=join(process.env.LOCALAPPDATA||homedir(),'.coffee-desktop');
+// The signed-in assistant is unpacked directly beneath its paired profile.
+const root=process.argv[2]==='assist'?join(import.meta.dirname,'..'):join(process.env.LOCALAPPDATA||homedir(),'.coffee-desktop');
 const configFile=join(root,'device.json');
 
 async function enroll(){
@@ -31,11 +33,11 @@ async function launch(){
   const state=join(dir,'status');
   await writeFile(state,'Starting');
   const picker=powershell('picker.ps1',['-StatePath',state]);
-  let connection,driver,sidecar,closed=false;
+  let connection,driver,closed=false;
   let writing=Promise.resolve();
   const close=()=>{
     if(closed)return;
-    closed=true;connection?.close();driver?.close();sidecar?.close();picker.kill();
+    closed=true;connection?.close();driver?.close();picker.kill();
   };
   process.once('SIGINT',close);
   process.once('SIGTERM',close);
@@ -46,24 +48,14 @@ async function launch(){
     for await(const line of lines){
       const choice=JSON.parse(line);
       if(driver)throw Error('Duplicate window selection');
-      driver=windowsDriver(choice.handle,close);
+      driver=windowsDriver(choice.handle,close,{capture:choice.capture,game:choice.game});
       const current=await driver.scan();
       if(current.identity!==choice.identity)throw Error('The selected window has changed');
-      if(process.env.COFFEE_DESKTOP_V4){
-        const {v4Capture}=await import('./v4.mjs');
-        sidecar=v4Capture(process.env.COFFEE_DESKTOP_V4,choice.handle);
-        const read=async(signal,view)=>{
-          const before=await driver.scan(signal);
-          if(before.identity!==choice.identity)throw Error('Window changed');
-          const image=await sidecar.read(signal,view);
-          const after=await driver.scan(signal);
-          if(after.identity!==choice.identity)throw Error('Window changed');
-          return {...image,identity:after.identity,clickable:false};
-        };
-        driver.capture=signal=>read(signal,'image');
-        driver.readText=signal=>read(signal,'ocr');
-      }
       const desktop=new Desktop({driver,dir:root,identity:current.identity,maxAccess:choice.access});
+      if(process.env.COFFEE_DESKTOP_V4&&choice.capture==='auto'){
+        const {v4Capture}=await import('./v4.mjs');
+        desktop.useCapture(externalReader(()=>v4Capture(process.env.COFFEE_DESKTOP_V4,choice.handle),current.identity));
+      }
       if(closed||picker.exitCode!==null)break;
       connection=serve(config,desktop,choice.title.replace(/[\x00-\x1f]/g,' ').slice(0,160),status=>{
         if(!closed)writing=writing.then(()=>writeFile(state,status)).catch(close);
@@ -79,11 +71,12 @@ async function launch(){
 async function main(){
   const op=process.argv[2]||'start';
   if(op==='--help'||op==='-h'){
-    console.log('coffee-desktop pair | start | forget\nPair once, select one window locally, stop with Ctrl+Alt+F9.');
+    console.log('coffee-desktop pair | start | forget\nCodex and Pi: pair once, select a window locally and confirm access in the conversation. Stop with Ctrl+Alt+F9.');
     return;
   }
   await mkdir(root,{mode:0o700,recursive:true});
   if(op==='forget'){await rm(configFile,{force:true});console.log('Local pairing removed. Also forget this device in PI Coffee.');return;}
+  if(op==='assist')return (await import('./automatic.mjs')).automatic(root,process.argv[3]);
   if(op==='pair'){
     if(await readFile(configFile,'utf8').then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))throw Error('Already paired; use forget first.');
     await enroll();return;

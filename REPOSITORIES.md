@@ -10,7 +10,7 @@ source authority; Gitea mirrors identical commits and layout. Each plugin's
 | Pi plugins and their releases | [pi-coffee](https://github.com/awangs1986/pi-coffee) | [awangs/pi-coffee](http://gitea:3000/awangs/pi-coffee) | This map, docs/index.md, selected package README |
 
 The independently installed [Desktop Runner](packages/desktop-runner/README.md)
-is a Windows companion, not a Pi extension. The built-in bridge and Codex MCP
+is a Windows companion, not a Pi extension. The built-in bridge and native agent
 entry belong to [Server](https://github.com/awangs1986/pi-coffee-server/blob/main/docs/spec/desktop-runner.md).
 
 | Change | Directory | Package / version query |
