@@ -1,5 +1,7 @@
 # Independent plugin releases
 
+This guide documents the V1 release process. The [repository README](../../README.md) identifies the last deployed V1 packages and links to the maintained V2 workbench.
+
 Read [the source map](../../REPOSITORIES.md). The root is private orchestration;
 install one plugin directory or its built tarball. Each package.json owns its version.
 
@@ -48,8 +50,7 @@ Harness/context behavior. Existing Server adapters explicitly compose selected e
 
 ## Publish
 
-1. Update only changed package versions/lockfiles and changelogs. The Pi 1.1 candidate versions
-   are Harness 0.3.3, LSP 0.4.7 and Handoff 0.2.0-experimental.6; publication is separate.
+1. Update only changed package versions, lockfiles, and changelogs. The final V1 package versions are Harness 0.3.5, LSP 0.4.8, and Handoff 0.2.0-experimental.8.
 2. In a fresh clone run `npm ci`, `npm run bootstrap`, `npm run check`. Each package
    runs its own native/CLI tests; the root also tests all three installed together.
 3. Commit, then `npm run pack:plugins`. `artifacts/releases.json` records source SHA,
